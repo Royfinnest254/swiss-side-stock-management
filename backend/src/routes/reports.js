@@ -5,6 +5,7 @@ const PDFDocument = require('pdfkit');
 const { requireAuth } = require('../middleware/auth');
 const { sendCustomEmail } = require('../services/email');
 const { generateActivityPDFBuffer } = require('../services/reportPdf');
+const { createOperationsWorkbook } = require('../services/reportWorkbook');
 
 function isValidReportRange(from, to) {
   const isDate = value => {
@@ -175,6 +176,56 @@ router.get('/statement-download', async (req, res) => {
   } catch (err) {
     console.error('[Statement Download Error]', err);
     res.status(500).json({ error: 'Server error generating operations statement PDF.' });
+  }
+});
+
+router.get('/export.xlsx', async (req, res) => {
+  try {
+    const period = req.query.period || 'all';
+    const reportRange = resolveReportRange(period, req.query.from, req.query.to);
+    if (!reportRange) return res.status(400).json({ error: 'Invalid report period or date range.' });
+
+    const inventorySources = [
+      ['kitchen_items', 'Kitchen'], ['spa_items', 'Spa'], ['shop_items', 'Shop'],
+      ['gym_inventory', 'Gym'], ['supplies_items', 'Supplies'], ['laundry_items', 'Laundry'],
+    ];
+    const [activityRows, lowStockGroups, moduleCounts, fulfilledRows] = await Promise.all([
+      getActivityRows(reportRange),
+      Promise.all(inventorySources.map(async ([table, module]) => {
+        const [items] = await pool.query(
+          `SELECT name, quantity, unit, reorder_level FROM \`${table}\`
+           WHERE is_active = 1 AND is_folder = 0 AND reorder_level > 0 AND quantity < reorder_level
+           ORDER BY name`
+        );
+        return items.map(item => ({ ...item, module }));
+      })),
+      Promise.all(inventorySources.map(async ([table, module]) => {
+        const [rows] = await pool.query(`SELECT COUNT(*) AS count FROM \`${table}\` WHERE is_active = 1 AND is_folder = 0`);
+        return { module, count: Number(rows[0].count) || 0 };
+      })),
+      pool.query(
+        `SELECT COUNT(*) AS count FROM needs
+         WHERE status = 'fulfilled' AND is_active = 1
+           AND resolved_at >= ? AND resolved_at < DATE_ADD(?, INTERVAL 1 DAY)`,
+        [reportRange.from, reportRange.to]
+      ),
+    ]);
+
+    const generatedAt = new Date().toLocaleString('en-GB');
+    const buffer = await createOperationsWorkbook({
+      activityRows,
+      lowStockRows: lowStockGroups.flat(),
+      moduleCounts,
+      range: reportRange,
+      generatedAt,
+      fulfilledRequests: Number(fulfilledRows[0][0].count) || 0,
+    });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="Swiss_Side_Operations_${reportRange.from}_to_${reportRange.to}.xlsx"`);
+    res.send(Buffer.from(buffer));
+  } catch (err) {
+    console.error('[Excel Report Error]', err);
+    res.status(500).json({ error: 'Server error generating the Excel operations report.' });
   }
 });
 
@@ -1060,6 +1111,25 @@ router.post('/reorder-draft/refresh', async (req, res) => {
     res.status(500).json({ error: 'Could not refresh the reorder draft.' });
   } finally {
     connection.release();
+  }
+});
+
+router.get('/reorder-draft/pdf', async (req, res) => {
+  try {
+    const [lists] = await pool.query(
+      "SELECT id FROM shopping_lists WHERE list_type = 'reorder' AND status IN ('Draft', 'Active') ORDER BY id DESC LIMIT 1"
+    );
+    if (!lists.length) return res.status(404).json({ error: 'There is no generated reorder draft to download.' });
+
+    const list = await getReorderList(lists[0].id);
+    const openItems = (list?.items || []).filter(item => !item.purchased);
+    const pdfBuffer = await generateShoppingListPDF(list, openItems);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="Swiss_Side_Reorder_Draft_${new Date().toISOString().slice(0, 10)}.pdf"`);
+    res.send(pdfBuffer);
+  } catch (err) {
+    console.error('[Reorder Draft PDF Error]', err);
+    res.status(500).json({ error: 'Server error generating the reorder draft PDF.' });
   }
 });
 
