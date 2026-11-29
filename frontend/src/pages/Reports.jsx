@@ -2,7 +2,7 @@ import { createElement, useState, useEffect } from 'react';
 import api from '../lib/api';
 import toast from 'react-hot-toast';
 import Modal from '../components/Modal';
-import { BarChart3, Mail, TrendingUp, Package, ShoppingCart, Loader2, Clock, RefreshCw, Download, FileSpreadsheet } from 'lucide-react';
+import { BarChart3, Mail, TrendingUp, Package, ShoppingCart, Loader2, Clock, RefreshCw, Download } from 'lucide-react';
 
 const ReportStat = ({ label, value, icon: ReportIcon, color, loading }) => (
   <div className="bg-white border border-[#F3F4F6] rounded-[24px] p-8 shadow-sm group hover:shadow-md transition-all">
@@ -57,7 +57,6 @@ export default function Reports() {
   const [analytics, setAnalytics] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [dateRange, setDateRange] = useState('7d');
-  const [exportingExcel, setExportingExcel] = useState(false);
 
   // Email delivery states
   const [emailModalOpen, setEmailModalOpen] = useState(false);
@@ -85,33 +84,6 @@ export default function Reports() {
     } catch (err) {
       console.error(err);
       toast.error('Failed to compile and download operations statement.', { id: toastId });
-    }
-  };
-
-  const handleDownloadExcel = async () => {
-    const toastId = toast.loading('Building the Excel report...');
-    setExportingExcel(true);
-    try {
-      const range = getDateRange(dateRange);
-      const params = new URLSearchParams({ period: dateRange, from: range.from, to: range.to });
-      const response = await api.get(`/reports/export.xlsx?${params}`, { responseType: 'blob' });
-      const blob = response instanceof Blob
-        ? response
-        : new Blob([response.data || response], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `Swiss_Side_Operations_${range.from}_to_${range.to}.xlsx`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-      toast.success('Excel report downloaded.', { id: toastId });
-    } catch (err) {
-      console.error(err);
-      toast.error(err.error || 'Could not generate the Excel report.', { id: toastId });
-    } finally {
-      setExportingExcel(false);
     }
   };
 
@@ -182,14 +154,6 @@ export default function Reports() {
             className="h-12 px-6 bg-white text-[#1A1A1A] border border-[#E5E7EB] rounded-xl text-[11px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-[#F9FAFB] transition-all"
           >
             <Download size={16} /> Download PDF Statement
-          </button>
-          <button
-            onClick={handleDownloadExcel}
-            disabled={exportingExcel || loading}
-            className="h-12 px-6 bg-[#1A1A1A] text-white rounded-xl text-[11px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-black transition-all disabled:opacity-60"
-          >
-            {exportingExcel ? <Loader2 size={16} className="animate-spin" /> : <FileSpreadsheet size={16} />}
-            {exportingExcel ? 'Preparing Excel…' : 'Download Excel'}
           </button>
           <button 
             onClick={() => setEmailModalOpen(true)}
