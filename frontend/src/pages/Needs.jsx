@@ -3,7 +3,7 @@ import api from '../lib/api';
 import toast from 'react-hot-toast';
 import Modal from '../components/Modal';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
-import { ClipboardList, Plus, Search, Loader2, CheckCircle2, Clock, AlertCircle, ShoppingCart, ArrowRight, Trash2, Package, Wrench, HelpCircle, DollarSign, Eye, EyeOff, Filter, Folder, CheckCircle, Archive, Settings, ArrowLeft, ShoppingBag, ListChecks, Printer, Download, Edit, Calendar } from 'lucide-react';
+import { ClipboardList, Plus, Search, Loader2, CheckCircle2, Clock, AlertCircle, ShoppingCart, ArrowRight, Trash2, Package, Wrench, HelpCircle, DollarSign, Eye, EyeOff, Filter, Folder, CheckCircle, Archive, Settings, ArrowLeft, ShoppingBag, ListChecks, Printer, Download, Edit, Calendar, Share2, FileText } from 'lucide-react';
 
 export default function Needs() {
   const [activeTab, setActiveTab] = useState('requisitions'); // requisitions, manual shopping, or generated reorder draft
@@ -268,6 +268,54 @@ export default function Needs() {
       console.error(err);
       toast.error('Failed to compile and download shopping list.', { id: toastId });
     }
+  };
+
+  const handleDownloadReorderPDF = async () => {
+    if (!reorderList?.items?.some(item => !item.purchased)) return;
+    const toastId = toast.loading('Preparing reorder draft PDF...');
+    try {
+      const response = await api.get('/reports/reorder-draft/pdf', { responseType: 'blob' });
+      const blob = response instanceof Blob ? response : new Blob([response.data || response], { type: 'application/pdf' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Swiss_Side_Reorder_Draft_${new Date().toISOString().slice(0, 10)}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success('Reorder draft PDF downloaded.', { id: toastId });
+    } catch (err) {
+      console.error(err);
+      toast.error(err.error || 'Could not download the reorder draft PDF.', { id: toastId });
+    }
+  };
+
+  const handleShareReorderWhatsApp = () => {
+    const items = (reorderList?.items || []).filter(item => !item.purchased);
+    if (!items.length) return toast.error('There are no unpurchased items to share.');
+
+    const grouped = items.reduce((groups, item) => {
+      const department = item.department || 'General';
+      groups[department] ||= [];
+      groups[department].push(item);
+      return groups;
+    }, {});
+    const lines = [
+      'SWISS SIDE — REORDER SHOPPING LIST',
+      `Prepared ${new Date().toLocaleDateString()}`,
+      '',
+      ...Object.keys(grouped).sort((a, b) => a.localeCompare(b)).flatMap(department => [
+        department.toUpperCase(),
+        ...grouped[department].map(item => {
+          const quantity = Number(item.suggested_quantity);
+          const formattedQuantity = Number.isFinite(quantity) ? quantity.toLocaleString(undefined, { maximumFractionDigits: 3 }) : item.suggested_quantity;
+          return `• ${item.name} — ${formattedQuantity}${item.unit ? ` ${item.unit}` : ''}`;
+        }),
+        '',
+      ]),
+    ];
+    window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n').trim())}`, '_blank', 'noopener,noreferrer');
   };
 
   // Delete Item from Single List
@@ -843,10 +891,18 @@ export default function Needs() {
               <p className="mt-2 max-w-2xl text-sm text-slate-600">Only active stock items with automatic reorder enabled appear here. Suggestions restore stock to each item’s target. Sync preserves your edited quantities.</p>
               {reorderList?.last_synced_at && <p className="mt-2 text-xs text-slate-400">Last synced {new Date(reorderList.last_synced_at).toLocaleString()}</p>}
             </div>
-            <button onClick={refreshReorderDraft} disabled={reorderRefreshing} className="btn-primary h-12 px-6 shadow-premium disabled:opacity-60 shrink-0">
-              {reorderRefreshing ? <Loader2 size={16} className="animate-spin" /> : <ShoppingCart size={16} />}
-              {reorderRefreshing ? 'SYNCING…' : 'SYNC INVENTORY'}
-            </button>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <button onClick={handleShareReorderWhatsApp} disabled={!reorderList?.items?.some(item => !item.purchased)} className="h-12 px-5 rounded-xl bg-[#25D366] text-white text-[10px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-[#1DB954] transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                <Share2 size={15} /> Share to WhatsApp
+              </button>
+              <button onClick={handleDownloadReorderPDF} disabled={!reorderList?.items?.some(item => !item.purchased)} className="h-12 px-5 rounded-xl bg-white text-[#1A1A1A] border border-[#E5E7EB] text-[10px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-[#F9FAFB] transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                <FileText size={15} /> Download PDF
+              </button>
+              <button onClick={refreshReorderDraft} disabled={reorderRefreshing} className="btn-primary h-12 px-5 shadow-premium disabled:opacity-60">
+                {reorderRefreshing ? <Loader2 size={16} className="animate-spin" /> : <ShoppingCart size={16} />}
+                {reorderRefreshing ? 'SYNCING…' : 'SYNC INVENTORY'}
+              </button>
+            </div>
           </div>
           {reorderLoading ? <div className="py-16 flex justify-center"><Loader2 className="animate-spin text-[#A0604E]" size={30} /></div> : (
             <>
