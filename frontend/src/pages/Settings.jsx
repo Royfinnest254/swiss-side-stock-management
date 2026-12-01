@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, Camera, Check, ChevronRight, KeyRound, Loader2, LockKeyhole, Mail, ShieldCheck, Users, Eye, EyeOff } from 'lucide-react';
+import { Activity, Camera, Check, ChevronRight, KeyRound, Loader2, LockKeyhole, Mail, ShieldCheck, Users, Eye, EyeOff, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../lib/api';
 
@@ -18,6 +18,7 @@ export default function Settings() {
   const [loadError, setLoadError] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [removingPhoto, setRemovingPhoto] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [sendingReset, setSendingReset] = useState(false);
   const [resetSent, setResetSent] = useState(false);
@@ -110,6 +111,20 @@ export default function Settings() {
     } finally { setUploadingPhoto(false); }
   };
 
+  const removePhoto = async () => {
+    setRemovingPhoto(true);
+    try {
+      const result = await api.delete('/auth/me/photo');
+      const nextAccount = { ...account, profile_photo: result.profile_photo };
+      setAccount(nextAccount);
+      localStorage.removeItem('swiss_side_photo');
+      emitProfileUpdated(nextAccount);
+      toast.success('Profile photo removed');
+    } catch (error) {
+      toast.error(error.error || 'Could not remove the profile photo');
+    } finally { setRemovingPhoto(false); }
+  };
+
   const changePassword = async event => {
     event.preventDefault();
     setPasswordChanged(false);
@@ -174,9 +189,14 @@ export default function Settings() {
           <p className="mt-1 text-sm text-slate-500">JPEG, PNG or WebP. Maximum 2 MB. The new photo saves as soon as the upload finishes.</p>
         </div>
         <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={uploadPhoto}/>
-        <button type="button" onClick={() => photoInput.current?.click()} disabled={uploadingPhoto} className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:border-[#A0604E]/40 hover:text-[#A0604E] disabled:opacity-60">
+        <div className="flex shrink-0 flex-wrap gap-2">
+        <button type="button" onClick={() => photoInput.current?.click()} disabled={uploadingPhoto || removingPhoto} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:border-[#A0604E]/40 hover:text-[#A0604E] disabled:opacity-60">
           {uploadingPhoto ? <Loader2 size={16} className="animate-spin"/> : <Camera size={16}/>} {uploadingPhoto ? 'Uploading…' : 'Change photo'}
         </button>
+        {avatar && <button type="button" onClick={removePhoto} disabled={uploadingPhoto || removingPhoto} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-white px-4 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-60">
+          {removingPhoto ? <Loader2 size={16} className="animate-spin"/> : <Trash2 size={15}/>} {removingPhoto ? 'Removing…' : 'Remove photo'}
+        </button>}
+        </div>
       </div>
 
       <form onSubmit={saveProfile} className="space-y-6">

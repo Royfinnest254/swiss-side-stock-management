@@ -955,6 +955,32 @@ router.get('/me', requireAuth, async (req, res) => {
   }
 });
 
+// DELETE /api/auth/me/photo — remove the current user's profile photo
+router.delete('/me/photo', requireAuth, async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT profile_photo FROM users WHERE id = ?', [req.user.id]);
+    if (!rows[0]) return res.status(404).json({ error: 'User not found.' });
+
+    const oldPhoto = rows[0].profile_photo;
+    await pool.query('UPDATE users SET profile_photo = NULL WHERE id = ?', [req.user.id]);
+    clearUserCache(req.user.id);
+
+    if (typeof oldPhoto === 'string' && oldPhoto.startsWith('/uploads/avatars/')) {
+      const oldFullPath = path.resolve(__dirname, '../../public', `.${oldPhoto}`);
+      if (oldFullPath.startsWith(`${path.resolve(avatarDir)}${path.sep}`)) {
+        fs.unlink(oldFullPath, error => {
+          if (error && error.code !== 'ENOENT') console.warn('[Photo Removal] Could not delete old file:', error.message);
+        });
+      }
+    }
+
+    res.json({ success: true, profile_photo: null });
+  } catch (err) {
+    console.error('[Photo Removal Error]', err.message);
+    res.status(500).json({ error: 'Could not remove the profile photo.' });
+  }
+});
+
 // POST /api/auth/me/photo — upload profile photo
 router.post('/me/photo', requireAuth, uploadAvatar.single('photo'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No image file received.' });
