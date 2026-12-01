@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, Plus, Loader2, RefreshCw, Gauge, CalendarDays, MapPin, Tag } from 'lucide-react';
+import { Activity, Plus, Loader2, RefreshCw, Gauge, CalendarDays, MapPin, Tag, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../lib/api';
+import DeleteConfirmModal from '../components/DeleteConfirmModal';
 
 const newTracker = { name: '', category: '', location: '', unit: '', entry_mode: 'meter' };
 const today = () => new Date().toISOString().slice(0, 10);
@@ -15,6 +16,8 @@ export default function UsageTracking() {
   const [filter, setFilter] = useState({ category: 'all', location: 'all' });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const selected = trackers.find(tracker => String(tracker.id) === String(selectedTrackerId));
 
@@ -72,6 +75,30 @@ export default function UsageTracking() {
     finally { setSaving(false); }
   };
 
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      if (deleteTarget.type === 'tracker') {
+        await api.delete(`/usage-tracking/${deleteTarget.data.id}`);
+        const remaining = trackers.filter(item => item.id !== deleteTarget.data.id);
+        setTrackers(remaining);
+        if (String(deleteTarget.data.id) === String(selectedTrackerId)) {
+          setSelectedTrackerId(remaining.length ? String(remaining[0].id) : '');
+          setEntries([]);
+        }
+        toast.success('Tracker and its readings deleted');
+      } else {
+        await api.delete(`/usage-tracking/${selected.id}/entries/${deleteTarget.data.id}`);
+        await Promise.all([loadEntries(selected.id), loadTrackers()]);
+        toast.success('Usage entry deleted');
+      }
+      setDeleteTarget(null);
+    } catch (error) {
+      toast.error(error.error || 'Could not delete usage data');
+    } finally { setDeleting(false); }
+  };
+
   return <div className="space-y-8 animate-in fade-in duration-300">
     <header className="flex flex-col gap-4 border-b border-[#F3F4F6] pb-6 md:flex-row md:items-end md:justify-between">
       <div><span className="mb-2 block text-[10px] font-black uppercase tracking-[0.35em] text-[#A0604E]">Flexible measurements</span><h1 className="text-3xl font-black uppercase tracking-tight text-[#1A1A1A]">Usage Tracking</h1><p className="mt-2 text-sm text-slate-500">Track readings or period amounts for anything, grouped by category and location.</p></div>
@@ -104,9 +131,12 @@ export default function UsageTracking() {
 
     <section className="system-card p-6 md:p-8">
       <div className="mb-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between"><div><h2 className="text-base font-black uppercase">Tracker history</h2><p className="mt-1 text-xs text-slate-500">Meter usage is calculated between consecutive readings. Period amounts are shown as entered.</p></div><div className="flex flex-wrap gap-2"><select aria-label="Filter category" className="input-field h-11 min-w-[150px] py-1" value={filter.category} onChange={e => setFilter({ ...filter, category: e.target.value })}><option value="all">All categories</option>{categories.map(value => <option key={value}>{value}</option>)}</select><select aria-label="Filter location" className="input-field h-11 min-w-[150px] py-1" value={filter.location} onChange={e => setFilter({ ...filter, location: e.target.value })}><option value="all">All locations</option>{locations.map(value => <option key={value}>{value}</option>)}</select></div></div>
-      {loading ? <div className="flex justify-center py-10"><Loader2 className="animate-spin text-[#A0604E]"/></div> : <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{visibleTrackers.map(tracker => <button key={tracker.id} type="button" onClick={() => setSelectedTrackerId(String(tracker.id))} className={`rounded-2xl border p-4 text-left transition-colors ${String(tracker.id) === String(selectedTrackerId) ? 'border-[#A0604E]/40 bg-[#FDF5F3]' : 'border-slate-100 bg-white hover:border-slate-300'}`}><div className="flex items-start justify-between gap-2"><span className="font-bold text-slate-800">{tracker.name}</span><span className="rounded-lg bg-slate-100 px-2 py-1 text-xs font-bold text-slate-600">{tracker.unit}</span></div><div className="mt-3 flex flex-wrap gap-3 text-xs text-slate-500">{tracker.location && <span className="inline-flex items-center gap-1"><MapPin size={13}/>{tracker.location}</span>}{tracker.category && <span className="inline-flex items-center gap-1"><Tag size={13}/>{tracker.category}</span>}<span>{tracker.entry_count} entries</span></div><div className="mt-3 text-sm font-semibold text-[#A0604E]">{tracker.latest_value == null ? 'No readings yet' : `${Number(tracker.latest_value).toLocaleString()} ${tracker.unit}`}<span className="ml-2 text-xs font-normal text-slate-400">{tracker.latest_date ? new Date(`${tracker.latest_date}T00:00:00`).toLocaleDateString() : ''}</span></div></button>)}</div>}
-      {selected && <div className="mt-6 overflow-x-auto rounded-2xl border border-slate-100"><table className="w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Value</th><th className="px-4 py-3">Usage / amount</th><th className="px-4 py-3">Note</th></tr></thead><tbody className="divide-y divide-slate-100">{entries.map(entry => <tr key={entry.id}><td className="px-4 py-3"><span className="inline-flex items-center gap-2"><CalendarDays size={14} className="text-slate-400"/>{new Date(`${entry.recorded_on}T00:00:00`).toLocaleDateString()}</span></td><td className="px-4 py-3 font-semibold">{Number(entry.value).toLocaleString()} {selected.unit}</td><td className="px-4 py-3">{entry.usage == null ? '—' : `${Number(entry.usage).toLocaleString()} ${selected.unit}`}</td><td className="px-4 py-3 text-slate-500">{entry.note || '—'}</td></tr>)}{entries.length === 0 && <tr><td colSpan="4" className="px-4 py-8 text-center text-slate-400">No entries for this tracker yet.</td></tr>}</tbody></table></div>}
+      {loading ? <div className="flex justify-center py-10"><Loader2 className="animate-spin text-[#A0604E]"/></div> : <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{visibleTrackers.map(tracker => <article key={tracker.id} className={`rounded-2xl border p-4 transition-colors ${String(tracker.id) === String(selectedTrackerId) ? 'border-[#A0604E]/40 bg-[#FDF5F3]' : 'border-slate-100 bg-white'}`}><div className="flex items-start gap-2"><button type="button" aria-pressed={String(tracker.id) === String(selectedTrackerId)} onClick={() => setSelectedTrackerId(String(tracker.id))} className="min-w-0 flex-1 text-left"><span className="block font-bold text-slate-800">{tracker.name}</span></button><span className="rounded-lg bg-slate-100 px-2 py-1 text-xs font-bold text-slate-600">{tracker.unit}</span><button type="button" onClick={() => setDeleteTarget({ type: 'tracker', data: tracker })} className="-mr-2 -mt-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-700" title={`Delete ${tracker.name} tracker`} aria-label={`Delete ${tracker.name} tracker`}><Trash2 size={16}/></button></div><button type="button" onClick={() => setSelectedTrackerId(String(tracker.id))} className="mt-3 block w-full text-left"><div className="flex flex-wrap gap-3 text-xs text-slate-500">{tracker.location && <span className="inline-flex items-center gap-1"><MapPin size={13}/>{tracker.location}</span>}{tracker.category && <span className="inline-flex items-center gap-1"><Tag size={13}/>{tracker.category}</span>}<span>{tracker.entry_count} entries</span></div><div className="mt-3 text-sm font-semibold text-[#A0604E]">{tracker.latest_value == null ? 'No readings yet' : `${Number(tracker.latest_value).toLocaleString()} ${tracker.unit}`}<span className="ml-2 text-xs font-normal text-slate-400">{tracker.latest_date ? new Date(`${tracker.latest_date}T00:00:00`).toLocaleDateString() : ''}</span></div></button></article>)}</div>}
+      {selected && <div className="mt-6 overflow-x-auto rounded-2xl border border-slate-100"><table className="w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Value</th><th className="px-4 py-3">Usage / amount</th><th className="px-4 py-3">Note</th><th className="px-4 py-3"><span className="sr-only">Actions</span></th></tr></thead><tbody className="divide-y divide-slate-100">{entries.map(entry => <tr key={entry.id}><td className="px-4 py-3"><span className="inline-flex items-center gap-2"><CalendarDays size={14} className="text-slate-400"/>{new Date(`${entry.recorded_on}T00:00:00`).toLocaleDateString()}</span></td><td className="px-4 py-3 font-semibold">{Number(entry.value).toLocaleString()} {selected.unit}</td><td className="px-4 py-3">{entry.usage == null ? '—' : `${Number(entry.usage).toLocaleString()} ${selected.unit}`}</td><td className="px-4 py-3 text-slate-500">{entry.note || '—'}</td><td className="px-4 py-3 text-right"><button type="button" onClick={() => setDeleteTarget({ type: 'entry', data: entry })} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-700" title="Delete usage entry" aria-label={`Delete entry from ${entry.recorded_on}`}><Trash2 size={15}/></button></td></tr>)}{entries.length === 0 && <tr><td colSpan="5" className="px-4 py-8 text-center text-slate-400">No entries for this tracker yet.</td></tr>}</tbody></table></div>}
     </section>
     <p className="text-xs text-slate-400"><Activity className="mr-1 inline" size={13}/> Usage records are separate from inventory and the reorder draft.</p>
+    <DeleteConfirmModal isOpen={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} onConfirm={confirmDelete} loading={deleting} title={deleteTarget?.type === 'tracker' ? 'Delete usage tracker' : 'Delete usage entry'}>
+      {deleteTarget?.type === 'tracker' ? <p className="mb-4 text-sm text-slate-600">Delete <strong>{deleteTarget.data.name}</strong> and all {deleteTarget.data.entry_count || 0} recorded readings? This cannot be undone and removes them from usage reports.</p> : <p className="mb-4 text-sm text-slate-600">Delete this recorded value? Usage totals for later meter readings will be recalculated.</p>}
+    </DeleteConfirmModal>
   </div>;
 }

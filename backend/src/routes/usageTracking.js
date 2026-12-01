@@ -75,6 +75,20 @@ router.post('/', async (req, res) => {
   }
 });
 
+// Delete one tracker and its associated entries (foreign key cascade).
+router.delete('/:id', async (req, res) => {
+  const trackerId = Number(req.params.id);
+  if (!Number.isInteger(trackerId) || trackerId < 1) return res.status(400).json({ error: 'Choose a valid tracker.' });
+  try {
+    const [result] = await pool.query('DELETE FROM usage_trackers WHERE id = ?', [trackerId]);
+    if (!result.affectedRows) return res.status(404).json({ error: 'Usage tracker not found.' });
+    res.json({ success: true });
+  } catch (err) {
+    console.error('[Usage Tracker Delete Error]', err);
+    res.status(500).json({ error: 'Could not delete usage tracker.' });
+  }
+});
+
 router.get('/:id/entries', async (req, res) => {
   try {
     const trackerId = Number(req.params.id);
@@ -94,6 +108,22 @@ router.get('/:id/entries', async (req, res) => {
   } catch (err) {
     console.error('[Usage Entries Load Error]', err);
     res.status(500).json({ error: 'Could not load usage history.' });
+  }
+});
+
+router.delete('/:id/entries/:entryId', async (req, res) => {
+  const trackerId = Number(req.params.id);
+  const entryId = Number(req.params.entryId);
+  if (!Number.isInteger(trackerId) || trackerId < 1 || !Number.isInteger(entryId) || entryId < 1) {
+    return res.status(400).json({ error: 'Choose a valid usage entry.' });
+  }
+  try {
+    const [result] = await pool.query('DELETE FROM usage_entries WHERE id = ? AND tracker_id = ?', [entryId, trackerId]);
+    if (!result.affectedRows) return res.status(404).json({ error: 'Usage entry not found.' });
+    res.json({ success: true });
+  } catch (err) {
+    console.error('[Usage Entry Delete Error]', err);
+    res.status(500).json({ error: 'Could not delete usage entry.' });
   }
 });
 
