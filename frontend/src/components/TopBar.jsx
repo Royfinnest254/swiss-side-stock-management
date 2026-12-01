@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Menu, LogOut } from 'lucide-react';
+import { Menu, LogOut, ArrowLeft } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import api from '../lib/api';
@@ -33,10 +33,16 @@ export default function TopBar({ onMenuClick }) {
   };
 
   const pageName = location.pathname.split('/')[1] || 'Dashboard';
+  const atDashboard = location.pathname === '/dashboard';
+  const goBack = () => {
+    if (window.history.length > 1) navigate(-1);
+    else navigate('/dashboard');
+  };
 
   return (
     <header className="h-[64px] bg-white border-b border-[#F3F4F6] px-6 flex items-center justify-between sticky top-0 z-[100] shadow-sm">
       <div className="flex items-center gap-4">
+        <button type="button" onClick={goBack} disabled={atDashboard} aria-label="Go back" className="h-10 px-3 flex items-center gap-2 rounded-xl border border-[#F3F4F6] text-[#6B7280] hover:text-[#A0604E] hover:bg-[#A0604E]/5 transition-all disabled:cursor-not-allowed disabled:opacity-40"><ArrowLeft size={18} /><span className="hidden sm:inline text-xs font-bold">Back</span></button>
         {/* Mobile: hamburger + logo image (no box wrapper) */}
         <button
           onClick={onMenuClick}

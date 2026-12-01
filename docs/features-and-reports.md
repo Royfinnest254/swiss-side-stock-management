@@ -25,6 +25,15 @@ flowchart LR
 
 Item type and auto-reorder settings are part of inventory configuration. The generated draft only includes items that are active, stocked, explicitly enabled for automatic reorder, and below their configured minimum. The suggested amount aims to bring stock up to the configured restock target. This is a draft for staff review, not an order sent to a supplier.
 
+## Usage tracking
+
+Usage Tracking is a separate, configurable measurement log. A tracker has a user-entered name, optional category and location, a unit, and one of two entry modes:
+
+- **Meter reading:** records a cumulative reading and calculates the non-negative difference from the previous reading. A lower reading requires a note, such as a meter replacement; the difference across that reset is not reported as usage.
+- **Period amount:** records the measured amount for that period directly.
+
+Trackers and readings are stored in `usage_trackers` and `usage_entries`. The module provides filters by category and location, a dated history, and rows in the Reports page for its selected date range. Usage measurements are deliberately excluded from the inventory reorder draft because values such as kWh and m³ are not stock quantities to purchase.
+
 ## What reports generate
 
 ```mermaid

@@ -25,6 +25,7 @@ const AuditLogs = lazy(() => import('./pages/admin/AuditLogs'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword'));
 const Initialize = lazy(() => import('./pages/Initialize'));
 const Settings = lazy(() => import('./pages/Settings'));
+const UsageTracking = lazy(() => import('./pages/UsageTracking'));
 
 // A sleek, premium loader component matching the terracotta branding
 function SuspenseFallback() {
@@ -88,6 +89,7 @@ export default function App() {
           <Route path="needs" element={<ErrorBoundary><Needs /></ErrorBoundary>} />
           <Route path="general-supplies" element={<ErrorBoundary><GeneralSupplies /></ErrorBoundary>} />
           <Route path="reports" element={<ErrorBoundary><Reports /></ErrorBoundary>} />
+          <Route path="usage-tracking" element={<ErrorBoundary><UsageTracking /></ErrorBoundary>} />
           <Route path="settings" element={<ErrorBoundary><Settings /></ErrorBoundary>} />
 
           <Route path="admin/users" element={<ProtectedRoute><ErrorBoundary><UserManagement /></ErrorBoundary></ProtectedRoute>} />

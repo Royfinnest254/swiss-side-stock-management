@@ -51,6 +51,7 @@ export default function Needs() {
   const [reorderRefreshing, setReorderRefreshing] = useState(false);
   const [reorderCandidates, setReorderCandidates] = useState([]);
   const [reorderList, setReorderList] = useState(null);
+  const [reorderDepartment, setReorderDepartment] = useState('all');
   const [reorderAddForm, setReorderAddForm] = useState({ name: '', department: 'General', quantity: 1, unit: 'pcs', price_per_unit: 0, notes: '' });
   const [selectedList, setSelectedList] = useState(null);
   const [listItems, setListItems] = useState([]);
@@ -73,6 +74,9 @@ export default function Needs() {
   // Edit Item Form
   const [editItemModal, setEditItemModal] = useState({ open: false, data: null });
   const [editItemForm, setEditItemForm] = useState({ name: '', department: 'General', quantity: 1, unit: 'pcs', price_per_unit: 0, notes: '' });
+
+  const reorderDepartments = [...new Set([...(reorderList?.items || []).map(item => item.department), ...reorderCandidates.map(item => item.department)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const visibleReorderItems = (reorderList?.items || []).filter(item => reorderDepartment === 'all' || item.department === reorderDepartment);
 
   useEffect(() => {
     fetchData();
@@ -910,12 +914,19 @@ export default function Needs() {
               <div className="system-card p-0 overflow-hidden shadow-sm">
                 <div className="p-5 border-b border-gray-100 flex justify-between items-center">
                   <h3 className="text-sm font-black uppercase tracking-widest">Editable Draft Items</h3>
-                  <span className="text-xs font-bold text-slate-400">{reorderList?.items?.length || 0} lines</span>
+                  <div className="flex items-center gap-3">
+                    <label className="sr-only" htmlFor="reorder-department-filter">Filter reorder draft by department</label>
+                    <select id="reorder-department-filter" value={reorderDepartment} onChange={event => setReorderDepartment(event.target.value)} className="input-field h-10 min-w-[160px] py-1 text-xs">
+                      <option value="all">All departments</option>
+                      {reorderDepartments.map(department => <option key={department} value={department}>{department}</option>)}
+                    </select>
+                    <span className="text-xs font-bold text-slate-400">{visibleReorderItems.length}{reorderDepartment !== 'all' ? ` / ${reorderList?.items?.length || 0}` : ''} lines</span>
+                  </div>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left"><thead><tr><th className="px-5 py-3">Item</th><th className="px-5 py-3">Department</th><th className="px-5 py-3">Quantity</th><th className="px-5 py-3">Unit</th><th className="px-5 py-3">Reason / Notes</th><th className="px-5 py-3 text-right">Actions</th></tr></thead>
                     <tbody className="divide-y divide-gray-100">
-                      {(reorderList?.items || []).map(item => <tr key={item.id}>
+                      {visibleReorderItems.map(item => <tr key={item.id}>
                         <td className="px-5 py-4 font-bold">{item.name}{item.is_manual ? <span className="ml-2 text-[9px] text-slate-400 uppercase">Manual</span> : null}</td>
                         <td className="px-5 py-4 text-xs uppercase text-slate-500">{item.department}</td>
                         <td className="px-5 py-4">{item.suggested_quantity}</td><td className="px-5 py-4">{item.unit}</td>
@@ -925,7 +936,7 @@ export default function Needs() {
                           {item.purchased && <span className="text-[9px] font-black uppercase text-green-700">Restocked</span>}
                         </div></td>
                       </tr>)}
-                      {(!reorderList?.items || reorderList.items.length === 0) && <tr><td colSpan={6} className="py-10 text-center text-sm text-slate-400">Sync inventory to create the draft, or add a manual line below.</td></tr>}
+                      {visibleReorderItems.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-sm text-slate-400">{reorderDepartment !== 'all' ? `No items in ${reorderDepartment}.` : 'Sync inventory to create the draft, or add a manual line below.'}</td></tr>}
                     </tbody>
                   </table>
                 </div>

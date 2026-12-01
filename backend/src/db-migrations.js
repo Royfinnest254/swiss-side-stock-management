@@ -345,6 +345,31 @@ async function runAutoMigrations() {
       await ensureDecimalColumn('shopping_list_items', 'suggested_quantity');
     }
 
+    await pool.query(`CREATE TABLE IF NOT EXISTS usage_trackers (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      name VARCHAR(120) NOT NULL,
+      category VARCHAR(100) DEFAULT NULL,
+      location VARCHAR(120) DEFAULT NULL,
+      unit VARCHAR(30) NOT NULL,
+      entry_mode ENUM('meter', 'period') NOT NULL DEFAULT 'meter',
+      is_active TINYINT(1) NOT NULL DEFAULT 1,
+      created_by INT DEFAULT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_usage_trackers_active (is_active),
+      INDEX idx_usage_trackers_name (name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS usage_entries (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      tracker_id INT NOT NULL,
+      recorded_on DATE NOT NULL,
+      value DECIMAL(14,3) NOT NULL,
+      note TEXT DEFAULT NULL,
+      entered_by INT DEFAULT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_usage_entries_tracker_date (tracker_id, recorded_on),
+      CONSTRAINT fk_usage_entries_tracker FOREIGN KEY (tracker_id) REFERENCES usage_trackers(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
     console.log('[AutoMigration] Schema health alignment finished successfully.');
   } catch (err) {
     console.error('[AutoMigration FATAL ERROR]', err.message);
