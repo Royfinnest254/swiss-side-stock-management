@@ -1,7 +1,10 @@
+import { ArrowLeft } from 'lucide-react';
+
 export default function FolderBreadcrumb({ breadcrumbs, navigateToFolder, itemCount, search = '', currentFolder, onAddItem }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F3F4F6] bg-white px-4 py-3 shadow-sm">
       <nav aria-label="Folder location" className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-bold">
+        {currentFolder && <button type="button" onClick={() => navigateToFolder(breadcrumbs.length - 2)} aria-label="Go to parent folder" className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[#A0604E] hover:bg-[#FDF5F3]"><ArrowLeft size={15} /><span>Back</span></button>}
         <button
           type="button"
           onClick={() => navigateToFolder(-1)}

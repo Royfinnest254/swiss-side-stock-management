@@ -56,6 +56,7 @@ export default function Reports() {
   const [error, setError] = useState(false);
   const [analytics, setAnalytics] = useState(null);
   const [transactions, setTransactions] = useState([]);
+  const [usageEntries, setUsageEntries] = useState([]);
   const [dateRange, setDateRange] = useState('7d');
 
   // Email delivery states
@@ -92,16 +93,18 @@ export default function Reports() {
     setError(false);
     try {
       const range = getDateRange(dateRange);
-      const [transRes, analyticsRes] = await Promise.all([
+      const [transRes, analyticsRes, usageRes] = await Promise.all([
         api.get(`/reports/movements?${new URLSearchParams({
           from: range.from,
           to: range.to,
           limit: '100',
         })}`),
-        api.get(`/reports/analytics?${new URLSearchParams(range)}`)
+        api.get(`/reports/analytics?${new URLSearchParams(range)}`),
+        api.get(`/usage-tracking/report?${new URLSearchParams(range)}`)
       ]);
       setTransactions(Array.isArray(transRes) ? transRes : transRes.results || []);
       setAnalytics(analyticsRes);
+      setUsageEntries(Array.isArray(usageRes) ? usageRes : []);
     } catch (err) {
       console.error('[Fetch Analytics Error]', err);
       setError(true);
@@ -165,6 +168,10 @@ export default function Reports() {
       </div>
 
       <div className="space-y-12 animate-in fade-in duration-300">
+          <section className="rounded-[24px] border border-[#F3F4F6] bg-white p-6 shadow-sm">
+            <div className="mb-4"><h2 className="text-base font-black uppercase text-[#1A1A1A]">Usage tracking activity</h2><p className="mt-1 text-xs text-slate-500">Dated readings and measured amounts in the selected report period. Inventory reorder remains separate.</p></div>
+            <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500"><tr><th className="px-3 py-3">Date</th><th className="px-3 py-3">Tracker</th><th className="px-3 py-3">Category</th><th className="px-3 py-3">Location</th><th className="px-3 py-3">Reading / amount</th><th className="px-3 py-3">Usage since prior entry</th><th className="px-3 py-3">Note</th></tr></thead><tbody className="divide-y divide-slate-100">{usageEntries.map(row => <tr key={row.id}><td className="px-3 py-3">{new Date(`${row.recorded_on}T00:00:00`).toLocaleDateString()}</td><td className="px-3 py-3 font-semibold">{row.name}</td><td className="px-3 py-3">{row.category || '—'}</td><td className="px-3 py-3">{row.location || '—'}</td><td className="px-3 py-3">{Number(row.value).toLocaleString()} {row.unit}</td><td className="px-3 py-3">{row.usage == null ? '—' : `${Number(row.usage).toLocaleString()} ${row.unit}`}</td><td className="px-3 py-3 text-slate-500">{row.note || '—'}</td></tr>)}{usageEntries.length === 0 && <tr><td colSpan="7" className="px-3 py-8 text-center text-slate-400">No usage tracker entries in this period.</td></tr>}</tbody></table></div>
+          </section>
           <div className="flex flex-wrap items-center gap-2" aria-label="Movement ledger period">
             <span className="text-[10px] font-black uppercase tracking-[0.25em] text-[#9CA3AF] mr-2">Ledger period</span>
             {REPORT_PERIODS.map((period) => (
