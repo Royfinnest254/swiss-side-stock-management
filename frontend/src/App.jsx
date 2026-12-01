@@ -90,7 +90,7 @@ export default function App() {
           <Route path="reports" element={<ErrorBoundary><Reports /></ErrorBoundary>} />
           <Route path="settings" element={<ErrorBoundary><Settings /></ErrorBoundary>} />
 
-          <Route path="admin/users" element={<ProtectedRoute><ErrorBoundary><UserManagement /></ErrorBoundary></ProtectedRoute>} />
+          <Route path="admin/users" element={<ProtectedRoute adminOnly><ErrorBoundary><UserManagement /></ErrorBoundary></ProtectedRoute>} />
 
           <Route path="admin" element={<ProtectedRoute adminOnly={true}><AdminLayout /></ProtectedRoute>}>
             <Route index element={<Navigate to="users" replace />} />

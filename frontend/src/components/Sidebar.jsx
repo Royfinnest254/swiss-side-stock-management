@@ -86,7 +86,7 @@ export default function Sidebar({ setSidebarOpen, isMobile }) {
         {role === 'staff' && (
           <div className="pt-4 border-t border-[#F3F4F6] mt-4">
             <NavLink
-              to="/admin/users"
+              to="/settings"
               className={navItemClass}
               onClick={() => isMobile && setSidebarOpen(false)}
             >

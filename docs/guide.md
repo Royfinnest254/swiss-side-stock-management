@@ -18,7 +18,10 @@ flowchart TD
     Stock --> Reports[Activity, stock, and operational reports]
     Reports --> PDF[Download PDF or email a report]
     Admin[Administrator] --> Users[User management and administration]
+    Account[Signed-in user] --> Settings[Profile and password settings]
 ```
+
+Personal profile and password actions live in **Settings** for every signed-in user. **User management** is the administrator-only staff directory for invitations, staff details, and access roles. A user has one profile editor; the directory is not a second place to change your own profile.
 
 ## Languages and files
 

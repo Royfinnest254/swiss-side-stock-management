@@ -169,13 +169,23 @@ router.put('/:id', async (req, res) => {
     const [targets] = await pool.query('SELECT * FROM users WHERE id = ?', [targetId]);
     const target = targets[0];
     if (!target) return res.status(404).json({ error: 'User not found.' });
+    const nextRole = role || target.role;
+    if (!['admin', 'staff'].includes(nextRole)) return res.status(400).json({ error: 'Choose a valid access level.' });
+    if (nextRole !== target.role) {
+      if (Number(targetId) === Number(req.user.id)) return res.status(400).json({ error: 'You cannot change your own administrator access.' });
+      if (target.role === 'staff' && nextRole === 'admin') return res.status(400).json({ error: 'Use the promote action to grant administrator access.' });
+      if (target.role === 'admin' && nextRole === 'staff') {
+        const [[{ count }]] = await pool.query('SELECT COUNT(*) AS count FROM users WHERE role = "admin" AND is_active = 1');
+        if (Number(count) <= 1) return res.status(400).json({ error: 'The last active administrator cannot be demoted.' });
+      }
+    }
 
     // Update details
     await pool.query(
       `UPDATE users 
        SET email = ?, display_name = ?, phone = ?, job_title = ?, role = ? 
        WHERE id = ?`,
-      [email, display_name || null, phone || null, job_title || null, role || 'staff', targetId]
+      [email.trim().toLowerCase(), display_name || null, phone || null, job_title || null, nextRole, targetId]
     );
 
     // Log action
@@ -200,6 +210,7 @@ router.patch('/:id/promote', async (req, res) => {
     const [targets] = await pool.query('SELECT * FROM users WHERE id = ?', [targetId]);
     const target = targets[0];
     if (!target) return res.status(404).json({ error: 'User not found.' });
+    if (Number(target.is_active) !== 1 || target.password === 'PENDING') return res.status(400).json({ error: 'Complete the staff invitation before promoting this account.' });
     if (target.role === 'admin') return res.status(400).json({ error: 'User is already an administrator.' });
 
     await pool.query('UPDATE users SET role = "admin" WHERE id = ?', [targetId]);

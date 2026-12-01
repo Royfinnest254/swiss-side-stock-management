@@ -9,18 +9,37 @@ export default function TopBar({ onMenuClick }) {
   const navigate = useNavigate();
   const userEmail = localStorage.getItem('swiss_side_user') || 'Manager';
   const userRole = localStorage.getItem('swiss_side_role') || 'staff';
-  const displayName = localStorage.getItem('swiss_side_display_name') || userEmail.split('@')[0];
-  const [profilePhoto, setProfilePhoto] = useState(localStorage.getItem('swiss_side_photo') || null);
+  const [profile, setProfile] = useState({
+    displayName: localStorage.getItem('swiss_side_display_name') || userEmail.split('@')[0],
+    profilePhoto: localStorage.getItem('swiss_side_photo') || null,
+  });
+  const displayName = profile.displayName;
+  const profilePhoto = profile.profilePhoto;
 
   useEffect(() => {
     // Silently fetch latest profile photo
     api.get('/auth/me').then(data => {
-      if (data?.profile_photo) {
-        setProfilePhoto(data.profile_photo);
-        localStorage.setItem('swiss_side_photo', data.profile_photo);
-      }
+      const nextProfile = {
+        displayName: data?.display_name || data?.email?.split('@')[0] || 'Manager',
+        profilePhoto: data?.profile_photo || null,
+      };
+      setProfile(nextProfile);
+      localStorage.setItem('swiss_side_display_name', nextProfile.displayName);
+      if (nextProfile.profilePhoto) localStorage.setItem('swiss_side_photo', nextProfile.profilePhoto);
+      else localStorage.removeItem('swiss_side_photo');
     }).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const handleProfileUpdate = event => {
+      const next = event.detail || {};
+      const nextDisplayName = next.display_name || localStorage.getItem('swiss_side_display_name') || userEmail.split('@')[0];
+      const nextPhoto = next.profile_photo || null;
+      setProfile({ displayName: nextDisplayName, profilePhoto: nextPhoto });
+    };
+    window.addEventListener('swiss-side-profile-updated', handleProfileUpdate);
+    return () => window.removeEventListener('swiss-side-profile-updated', handleProfileUpdate);
+  }, [userEmail]);
 
   const handleLogout = () => {
     localStorage.removeItem('swiss_side_session');
@@ -73,7 +92,7 @@ export default function TopBar({ onMenuClick }) {
               src={profilePhoto}
               alt={displayName}
               className="w-full h-full object-cover"
-              onError={() => setProfilePhoto(null)}
+              onError={() => setProfile(current => ({ ...current, profilePhoto: null }))}
             />
           </div>
         ) : (
