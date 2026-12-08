@@ -102,6 +102,7 @@ async function runAutoMigrations() {
     if (await tableExists('kitchen_items')) {
       await addColumnIfMissing('kitchen_items', 'notes', 'TEXT NULL');
       await addColumnIfMissing('kitchen_items', 'status', "VARCHAR(50) DEFAULT 'ok'");
+      await addColumnIfMissing('kitchen_items', 'storage_area', 'VARCHAR(120) NULL');
     }
     if (await tableExists('spa_items')) {
       await addColumnIfMissing('spa_items', 'notes', 'TEXT NULL');
