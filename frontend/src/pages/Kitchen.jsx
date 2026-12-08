@@ -21,6 +21,7 @@ export default function Kitchen() {
   const [submitting, setSubmitting] = useState(false);
   const [search, setSearch] = useState('');
   const [inventoryView, setInventoryView] = useState('browse');
+  const [selectedStorageArea, setSelectedStorageArea] = useState('');
 
   // Date filters for History Tab
   const [fromDate, setFromDate] = useState('');
@@ -39,15 +40,14 @@ export default function Kitchen() {
     quantity: 0, 
     unit: 'pcs', 
     reorder_level: 5, 
-    category: 'Other',
+    category: 'Consumables',
     notes: '', 
     is_folder: false, 
     parent_id: null,
     classification: '',
+    storage_area: '',
     unit_price: '' 
   });
-  
-  const [categoryFilter, setCategoryFilter] = useState('All');
   const [stockQty, setStockQty] = useState('');
   const [stockDate, setStockDate] = useState(new Date().toISOString().split('T')[0]);
   const [customDateEnabled, setCustomDateEnabled] = useState(false);
@@ -121,11 +121,12 @@ export default function Kitchen() {
       opened_quantity_remaining: itemForm.is_folder || inventoryBehavior.item_type === 'purchase_only' || itemForm.opened_quantity_remaining === '' || itemForm.opened_quantity_remaining == null ? null : Number(itemForm.opened_quantity_remaining),
       unit: itemForm.is_folder ? 'folder' : itemForm.unit,
       reorder_level: itemForm.is_folder || inventoryBehavior.item_type !== 'stocked' ? 0 : itemForm.reorder_level,
-      category: itemForm.is_folder ? 'Consumables' : itemForm.category,
+      category: itemForm.category || 'Consumables',
       notes: itemForm.notes,
       is_folder: itemForm.is_folder ? 1 : 0,
       parent_id: itemForm.parent_id || null,
       classification: itemForm.is_folder ? null : (itemForm.classification || null),
+      storage_area: itemForm.is_folder ? null : (itemForm.storage_area || '').trim() || null,
       unit_price: itemForm.is_folder ? null : (itemForm.unit_price !== '' ? parseFloat(itemForm.unit_price) : null)
     };
     try {
@@ -133,13 +134,18 @@ export default function Kitchen() {
       if (itemModal.mode === 'add') {
         const response = await api.post('/kitchen/items', payload);
         savedItemId = response.id || response.insertId;
-        toast.success('Item added to records');
+        toast.success(itemForm.is_folder ? 'Group added to Kitchen' : 'Item added to Kitchen');
       } else {
         await api.put(`/kitchen/items/${itemModal.data.id}`, payload);
-        toast.success('Item records updated');
+        toast.success(itemForm.is_folder ? 'Group updated' : 'Item updated');
       }
       if (!itemForm.is_folder && savedItemId) await api.put(`/reports/inventory-settings/kitchen_items/${savedItemId}`, { ...inventoryBehavior, reorder_level: payload.reorder_level });
-      if (!itemForm.is_folder) setInventoryView(payload.parent_id ? 'all' : 'ungrouped');
+      if (itemForm.is_folder) setInventoryView(payload.parent_id ? 'group_items' : 'browse');
+      else if (payload.parent_id) setInventoryView('group_items');
+      else if (payload.storage_area) {
+        setSelectedStorageArea(payload.storage_area);
+        setInventoryView('area_items');
+      } else setInventoryView('general');
       setItemModal({ open: false, mode: 'add', data: null });
       fetchData();
     } catch (err) { 
@@ -275,26 +281,65 @@ export default function Kitchen() {
     Number(item.quantity) < Number(item.reorder_level)
   );
 
-  const folderIds = new Set(items.filter(item => item.is_folder).map(item => String(item.id)));
-  const needsGroup = (item) => !item.is_folder && (
-    item.parent_id == null || !folderIds.has(String(item.parent_id))
-  );
+  const foldersById = new Map(items.filter(item => item.is_folder).map(item => [String(item.id), item]));
+  const getGroupPath = (item) => {
+    const path = [];
+    const visited = new Set();
+    let parentId = item.parent_id;
+    while (parentId != null && !visited.has(String(parentId))) {
+      visited.add(String(parentId));
+      const parent = foldersById.get(String(parentId));
+      if (!parent) break;
+      path.unshift(parent.name);
+      parentId = parent.parent_id;
+    }
+    return path.join(' / ');
+  };
+  const getGroupDepth = (item) => getGroupPath(item).split(' / ').filter(Boolean).length + 1;
+  const getStorageArea = (item) => (item.storage_area || '').trim() || 'Kitchen-wide';
+  const getStorageAreaKey = (item) => getStorageArea(item).toLocaleLowerCase();
+  const getParentGroup = (item) => item.parent_id != null && foldersById.has(String(item.parent_id));
+  const isGeneralKitchenItem = (item) => !item.is_folder && !getParentGroup(item);
+  const rootGroups = items.filter(item => item.is_folder && item.parent_id == null).sort((a, b) => a.name.localeCompare(b.name));
+  const countGroupItems = (folderId, visitedIds = new Set()) => {
+    const folderKey = String(folderId);
+    if (visitedIds.has(folderKey)) return 0;
+    const nextVisited = new Set(visitedIds);
+    nextVisited.add(folderKey);
+    return items
+      .filter(item => item.parent_id != null && String(item.parent_id) === folderKey)
+      .reduce((count, item) => count + (item.is_folder ? countGroupItems(item.id, nextVisited) : 1), 0);
+  };
   const inventoryCount = items.filter(item => !item.is_folder).length;
-  const topLevelGroupCount = items.filter(item => item.is_folder && item.parent_id == null).length;
+  const generalKitchenCount = items.filter(isGeneralKitchenItem).length;
+  const topLevelGroupCount = rootGroups.length + 1;
   const lowStockCount = items.filter(isBelowMinimum).length;
-  const needsGroupCount = items.filter(needsGroup).length;
   const recentlyChangedCount = items.filter(item => !item.is_folder && recentItemIds.has(String(item.id))).length;
+  const storageAreaCounts = new Map();
+  items.filter(item => !item.is_folder).forEach(item => {
+    const area = getStorageArea(item);
+    const areaKey = area.toLocaleLowerCase();
+    const existingArea = storageAreaCounts.get(areaKey);
+    storageAreaCounts.set(areaKey, [existingArea?.[0] || area, (existingArea?.[1] || 0) + 1]);
+  });
+  const storageAreas = [...storageAreaCounts.values()].sort(([left], [right]) => left.localeCompare(right));
 
-  const KITCHEN_CATEGORIES = ['All', 'Consumables', 'Crockery', 'Electronics', 'Other'];
   const filtered = items
-    .filter(i => (i.name || '').toLowerCase().includes(search.toLowerCase()))
-    .filter(i => i.is_folder || categoryFilter === 'All' || (i.category || 'Other').toLowerCase() === categoryFilter.toLowerCase())
-    .filter(i => {
-      if (inventoryView === 'browse') return !!i.is_folder;
-      if (inventoryView === 'low') return isBelowMinimum(i);
-      if (inventoryView === 'ungrouped') return needsGroup(i);
-      if (inventoryView === 'recent') return !i.is_folder && recentItemIds.has(String(i.id));
-      return true;
+    .filter(item => {
+      if (!search.trim()) return true;
+      const query = search.toLowerCase();
+      return (item.name || '').toLowerCase().includes(query) ||
+        getGroupPath(item).toLowerCase().includes(query) ||
+        getStorageArea(item).toLowerCase().includes(query);
+    })
+    .filter(item => {
+      if (inventoryView === 'group_items') return true;
+      if (inventoryView === 'general') return isGeneralKitchenItem(item);
+      if (inventoryView === 'area_items') return !item.is_folder && getStorageAreaKey(item) === selectedStorageArea.toLocaleLowerCase();
+      if (inventoryView === 'all') return !item.is_folder;
+      if (inventoryView === 'low') return isBelowMinimum(item);
+      if (inventoryView === 'recent') return !item.is_folder && recentItemIds.has(String(item.id));
+      return false;
     });
 
   const maintFilteredItems = items.filter(i => 
@@ -303,20 +348,23 @@ export default function Kitchen() {
   );
 
   const folderNavigation = useFolderNavigation(items);
-  const visibleItems = folderNavigation.getVisibleItems(filtered, search);
+  const visibleItems = inventoryView === 'group_items'
+    ? folderNavigation.getVisibleItems(filtered, search)
+    : filtered.filter(item => !item.is_folder);
   const navigateKitchenFolders = (index) => {
-    setInventoryView(index < 0 ? (search ? 'all' : 'browse') : 'all');
+    setInventoryView(index < 0 ? (search ? 'all' : 'browse') : 'group_items');
     folderNavigation.navigateToFolder(index);
   };
   const openNewItemModal = () => {
     setStaffMemberName(getDefaultStaffMemberName());
-    setItemForm({ name: '', quantity: 0, unit: 'pcs', reorder_level: 5, category: 'Other', notes: '', is_folder: false, parent_id: (folderNavigation.currentFolder?.id || null), classification: '', unit_price: '' });
+    const areaFromView = inventoryView === 'area_items' && selectedStorageArea !== 'Kitchen-wide' ? selectedStorageArea : '';
+    setItemForm({ name: '', quantity: 0, unit: 'pcs', reorder_level: 5, category: 'Consumables', notes: '', is_folder: false, parent_id: (inventoryView === 'group_items' ? folderNavigation.currentFolder?.id : null) || null, classification: '', storage_area: areaFromView, unit_price: '' });
     setItemModal({ open: true, mode: 'add', data: null });
   };
 
   const openNewGroupModal = () => {
     setStaffMemberName(getDefaultStaffMemberName());
-    setItemForm({ name: '', quantity: 0, unit: 'folder', reorder_level: 0, category: 'Consumables', notes: '', is_folder: true, parent_id: folderNavigation.currentFolder?.id || null, classification: '', unit_price: '' });
+    setItemForm({ name: '', quantity: 0, unit: 'folder', reorder_level: 0, category: 'Consumables', notes: '', is_folder: true, parent_id: inventoryView === 'group_items' ? folderNavigation.currentFolder?.id || null : null, classification: '', storage_area: '', unit_price: '' });
     setItemModal({ open: true, mode: 'add', data: null });
   };
 
@@ -342,8 +390,8 @@ export default function Kitchen() {
         </div>
         {activeTab === 'list' && (
           <div className="flex flex-wrap gap-3">
-            <button onClick={openNewGroupModal} className="btn-secondary inline-flex items-center justify-center gap-2 h-12 px-5"><Folder size={17} /> NEW GROUP</button>
-            <button onClick={openNewItemModal} className="btn-primary inline-flex items-center justify-center gap-2 h-12 px-6 shadow-premium"><Plus size={18} /> {folderNavigation.currentFolder ? 'ADD TO GROUP' : 'ADD ITEM'}</button>
+            {(!folderNavigation.currentFolder || folderNavigation.currentFolder.parent_id == null) && <button onClick={openNewGroupModal} className="btn-secondary inline-flex items-center justify-center gap-2 h-12 px-5"><Folder size={17} /> {folderNavigation.currentFolder ? 'NEW SUBGROUP' : 'NEW GROUP'}</button>}
+            <button onClick={openNewItemModal} className="btn-primary inline-flex items-center justify-center gap-2 h-12 px-6 shadow-premium"><Plus size={18} /> {inventoryView === 'group_items' && folderNavigation.currentFolder ? 'ADD TO GROUP' : 'ADD ITEM'}</button>
           </div>
         )}
       </div>
@@ -352,17 +400,18 @@ export default function Kitchen() {
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
             {[
-              { id: 'browse', label: 'Browse groups', count: topLevelGroupCount, hint: 'Open a group to see its items', icon: Folder },
+              { id: 'browse', label: 'Browse groups', count: topLevelGroupCount, hint: 'Organize items in flexible groups', icon: Folder },
+              { id: 'areas', label: 'Browse by area', count: storageAreas.length, hint: 'Find items by where they are kept', icon: CookingPot },
               { id: 'all', label: 'All items', count: inventoryCount, hint: 'Browse every kitchen record', icon: Package },
               { id: 'low', label: 'Below minimum', count: lowStockCount, hint: 'Items under their reorder level', icon: AlertCircle },
-              { id: 'recent', label: 'Changed recently', count: recentlyChangedCount, hint: 'Items with activity in the last 30 days', icon: Clock },
-              { id: 'ungrouped', label: 'Needs a group', count: needsGroupCount, hint: 'Still available, ready to organize', icon: Folder }
+              { id: 'recent', label: 'Changed recently', count: recentlyChangedCount, hint: 'Items with activity in the last 30 days', icon: Clock }
             ].map(view => {
               const Icon = view.icon;
+              const selected = view.id === 'areas' ? inventoryView === 'areas' || inventoryView === 'area_items' : inventoryView === view.id;
               return (
-                <button key={view.id} type="button" aria-pressed={inventoryView === view.id} onClick={() => { setInventoryView(view.id); setSearch(''); setCategoryFilter('All'); folderNavigation.navigateToFolder(-1); }} className={`rounded-2xl border p-4 text-left transition-all ${inventoryView === view.id ? 'border-[#A0604E] bg-[#FDF5F3] shadow-sm' : 'border-[#F3F4F6] bg-white hover:border-[#E4C7BE]'}`}>
+                <button key={view.id} type="button" aria-pressed={selected} onClick={() => { setInventoryView(view.id); setSelectedStorageArea(''); setSearch(''); folderNavigation.navigateToFolder(-1); }} className={`rounded-2xl border p-4 text-left transition-all ${selected ? 'border-[#A0604E] bg-[#FDF5F3] shadow-sm' : 'border-[#F3F4F6] bg-white hover:border-[#E4C7BE]'}`}>
                   <div className="flex items-center justify-between gap-3">
-                    <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${inventoryView === view.id ? 'bg-white text-[#A0604E]' : 'bg-[#F9FAFB] text-[#6B7280]'}`}><Icon size={18} /></span>
+                    <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${selected ? 'bg-white text-[#A0604E]' : 'bg-[#F9FAFB] text-[#6B7280]'}`}><Icon size={18} /></span>
                     <span className="text-2xl font-black tabular-nums text-[#1A1A1A]">{view.count}</span>
                   </div>
                   <span className="mt-3 block text-xs font-black uppercase tracking-wider text-[#1A1A1A]">{view.label}</span>
@@ -373,37 +422,79 @@ export default function Kitchen() {
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-            <div className="flex items-center gap-3 bg-white border border-[#F3F4F6] rounded-2xl px-4 py-1 flex-1 max-w-xl shadow-sm">
+            <div className="flex items-center gap-3 bg-white border border-[#F3F4F6] rounded-2xl px-4 py-1 flex-1 max-w-2xl shadow-sm">
               <Search className="text-[#9CA3AF] shrink-0" size={18} />
-              <input className="bg-transparent border-none focus:ring-0 w-full h-11 text-sm placeholder:text-[#9CA3AF]" placeholder="Search all kitchen items, including inside groups" value={search} onChange={(e) => { setSearch(e.target.value); setInventoryView('all'); setCategoryFilter('All'); folderNavigation.navigateToFolder(-1); }} />
+              <input className="bg-transparent border-none focus:ring-0 w-full h-11 text-sm placeholder:text-[#9CA3AF]" placeholder="Search any Kitchen item, group, or storage area" value={search} onChange={(e) => { setSearch(e.target.value); setInventoryView('all'); setSelectedStorageArea(''); folderNavigation.navigateToFolder(-1); }} />
             </div>
-            <label className="flex items-center gap-2 text-xs font-semibold text-[#6B7280]">
-              <span>Type</span>
-              <select className="input-field h-11 min-w-40" value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}>
-                {KITCHEN_CATEGORIES.map(category => <option key={category} value={category}>{category === 'All' ? 'All types' : category}</option>)}
-              </select>
-            </label>
           </div>
 
-          {!items.some(item => item.is_folder && item.parent_id == null) && inventoryView === 'browse' && !search && (
+          {inventoryView === 'browse' && rootGroups.length === 0 && !search && (
             <div className="flex flex-col gap-3 rounded-2xl border border-dashed border-[#E7D5CF] bg-[#FDF9F7] p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="text-sm font-bold text-[#1A1A1A]">Create groups when they make Kitchen easier to browse</p>
-                <p className="mt-1 text-xs text-[#6B7280]">For example: Food & Ingredients, Kitchen Supplies, or Equipment & Reusables. Items without a group stay available under “Needs a group.”</p>
+                <p className="text-sm font-bold text-[#1A1A1A]">Add groups only when they make browsing easier</p>
+                <p className="mt-1 text-xs text-[#6B7280]">Try broad groups such as Food & Ingredients, Kitchen Supplies, or Equipment & Reusables. Anything without a chosen group appears in General Kitchen.</p>
               </div>
               <button type="button" onClick={openNewGroupModal} className="btn-secondary inline-flex items-center justify-center gap-2 h-10 px-4 shrink-0"><Plus size={15} /> CREATE GROUP</button>
             </div>
           )}
 
-          <FolderBreadcrumb breadcrumbs={folderNavigation.breadcrumbs} navigateToFolder={navigateKitchenFolders} itemCount={visibleItems.length} search={search} currentFolder={folderNavigation.currentFolder} onAddItem={openNewItemModal} rootLabel={inventoryView === 'browse' ? 'Kitchen groups' : 'All items'} emptyLabel={inventoryView === 'browse' ? 'No groups created yet' : 'This group is empty'} />
-          <div className="system-card p-0 overflow-hidden shadow-sm">
+          {inventoryView === 'browse' && !search && (
+            <section aria-label="Kitchen groups" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+              <button type="button" onClick={() => { setInventoryView('general'); setSearch(''); folderNavigation.navigateToFolder(-1); }} className="rounded-2xl border border-[#E7D5CF] bg-[#FDF9F7] p-5 text-left transition-all hover:border-[#A0604E] hover:shadow-sm">
+                <div className="flex items-center justify-between gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#A0604E]"><Package size={19} /></span><span className="text-2xl font-black tabular-nums text-[#1A1A1A]">{generalKitchenCount}</span></div>
+                <span className="mt-4 block text-sm font-black text-[#1A1A1A]">General Kitchen</span>
+                <span className="mt-1 block text-xs text-[#6B7280]">Default home for items without a chosen group.</span>
+              </button>
+              {rootGroups.map(group => {
+                const entryCount = countGroupItems(group.id);
+                return (
+                  <button key={group.id} type="button" onClick={() => { setInventoryView('group_items'); setSearch(''); folderNavigation.openFolder(group); }} className="rounded-2xl border border-[#F3F4F6] bg-white p-5 text-left transition-all hover:border-[#A0604E] hover:shadow-sm">
+                    <div className="flex items-center justify-between gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDF5F3] text-[#A0604E]"><Folder size={19} /></span><span className="text-2xl font-black tabular-nums text-[#1A1A1A]">{entryCount}</span></div>
+                    <span className="mt-4 block text-sm font-black text-[#1A1A1A]">{group.name}</span>
+                    <span className="mt-1 block text-xs text-[#6B7280]">{entryCount} {entryCount === 1 ? 'item' : 'items'} in this group</span>
+                  </button>
+                );
+              })}
+              <button type="button" onClick={openNewGroupModal} className="rounded-2xl border border-dashed border-[#D1D5DB] bg-white p-5 text-left transition-all hover:border-[#A0604E] hover:bg-[#FDF9F7]">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F9FAFB] text-[#6B7280]"><Plus size={19} /></span>
+                <span className="mt-4 block text-sm font-black text-[#1A1A1A]">Create a group</span>
+                <span className="mt-1 block text-xs text-[#6B7280]">Use your own names; no fixed category list.</span>
+              </button>
+            </section>
+          )}
+
+          {inventoryView === 'areas' && !search && (
+            <section aria-label="Kitchen storage areas" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+              {storageAreas.map(([area, count]) => (
+                <button key={area} type="button" onClick={() => { setSelectedStorageArea(area); setInventoryView('area_items'); folderNavigation.navigateToFolder(-1); }} className="rounded-2xl border border-[#F3F4F6] bg-white p-5 text-left transition-all hover:border-[#A0604E] hover:shadow-sm">
+                  <div className="flex items-center justify-between gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDF5F3] text-[#A0604E]"><CookingPot size={19} /></span><span className="text-2xl font-black tabular-nums text-[#1A1A1A]">{count}</span></div>
+                  <span className="mt-4 block text-sm font-black text-[#1A1A1A]">{area}</span>
+                  <span className="mt-1 block text-xs text-[#6B7280]">Browse items kept here</span>
+                </button>
+              ))}
+              {storageAreas.length === 0 && <p className="rounded-2xl border border-dashed border-[#D1D5DB] p-6 text-sm text-[#6B7280]">Storage areas appear here as staff add them to items.</p>}
+            </section>
+          )}
+
+          {inventoryView === 'area_items' && (
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#F3F4F6] bg-white p-4 shadow-sm">
+              <button type="button" onClick={() => { setInventoryView('areas'); setSelectedStorageArea(''); }} className="rounded-lg px-3 py-2 text-sm font-bold text-[#A0604E] hover:bg-[#FDF5F3]">← All storage areas</button>
+              <span className="text-sm font-black text-[#1A1A1A]">{selectedStorageArea}</span>
+              <span className="text-xs text-[#6B7280]">{visibleItems.length} {visibleItems.length === 1 ? 'item' : 'items'}</span>
+            </div>
+          )}
+
+          {['group_items', 'general'].includes(inventoryView) && (
+            <FolderBreadcrumb breadcrumbs={folderNavigation.breadcrumbs} navigateToFolder={navigateKitchenFolders} itemCount={visibleItems.length} search={search} currentFolder={folderNavigation.currentFolder} onAddItem={inventoryView === 'group_items' && folderNavigation.currentFolder ? openNewItemModal : undefined} rootLabel={inventoryView === 'general' ? 'General Kitchen' : 'Browse groups'} emptyLabel={inventoryView === 'general' ? 'No items in General Kitchen' : 'This group is empty'} />
+          )}
+          {!['browse', 'areas'].includes(inventoryView) && <div className="system-card p-0 overflow-hidden shadow-sm">
             <div className="overflow-x-auto table-scroll">
               <table className="w-full text-left">
                 <thead>
                   <tr>
                     
                     <th className="px-3 py-3 xl:px-4 xl:py-4">Item</th>
-                    <th className="hidden 2xl:table-cell px-3 py-3 xl:px-4 xl:py-4">Category</th>
+                    <th className="hidden lg:table-cell px-3 py-3 xl:px-4 xl:py-4">Group / area</th>
                     <th className="px-3 py-3 xl:px-4 xl:py-4">Stock</th>
                     <th className="hidden xl:table-cell px-3 py-3 xl:px-4 xl:py-4">Unit Price</th>
                     <th className="hidden 2xl:table-cell px-3 py-3 xl:px-4 xl:py-4">Total Value</th>
@@ -413,7 +504,7 @@ export default function Kitchen() {
                 </thead>
                 <tbody className="divide-y divide-[#F3F4F6]">
                   {visibleItems.map(item => {
-                    const parentFolder = item.parent_id ? items.find(i => i.id === item.parent_id) : null;
+                    const groupPath = getGroupPath(item);
                     const folderEntryCount = item.is_folder ? items.filter(candidate => candidate.parent_id != null && String(candidate.parent_id) === String(item.id)).length : 0;
                     return (
                       <tr key={item.id} className={`hover:bg-[#F9FAFB] transition-colors ${item.is_folder ? 'border-l-4 border-[#A0604E] bg-orange-50/10' : ''}`}>
@@ -424,7 +515,7 @@ export default function Kitchen() {
                             </div>
                             <div>
                               {item.is_folder ? (
-                                <button type="button" onClick={() => { setSearch(''); setInventoryView('all'); folderNavigation.openFolder(item); }} aria-label={`Open folder ${item.name}`} className="text-left font-bold text-[#1A1A1A] uppercase tracking-tight transition-colors hover:text-[#A0604E]">
+                                <button type="button" onClick={() => { setSearch(''); setInventoryView('group_items'); folderNavigation.openFolder(item); }} aria-label={`Open group ${item.name}`} className="text-left font-bold text-[#1A1A1A] uppercase tracking-tight transition-colors hover:text-[#A0604E]">
                                   {item.name}
                                   <span className="ml-2 text-[9px] font-black uppercase tracking-widest text-[#A0604E]">Open</span>
                                 </button>
@@ -432,19 +523,15 @@ export default function Kitchen() {
                                 <span className="font-bold text-[#1A1A1A] block uppercase tracking-tight">{item.name}</span>
                               )}
                               <span className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest block mt-0.5">
-                                {parentFolder ? `📁 ${parentFolder.name}  •  ` : ''}
-                                {item.classification ? `Class: ${item.classification}  •  ` : ''}
+                                {item.is_folder ? (groupPath ? `📁 ${groupPath}  •  ` : 'Main group  •  ') : `Group: ${groupPath || 'General Kitchen'}  •  Area: ${getStorageArea(item)}  •  `}
+                                {item.classification ? `Detail: ${item.classification}  •  ` : ''}
                                 {item.notes || 'No notes'}
                               </span>
                             </div>
                           </div>
                         </td>
-                        <td className="px-3 py-3 xl:px-4 xl:py-4">
-                          {item.is_folder ? (
-                            <span className="text-[9px] font-black text-[#9CA3AF] uppercase tracking-widest">N/A</span>
-                          ) : (
-                            <span className="text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg bg-[#F3F4F6] text-[#6B7280]">{item.category || 'Other'}</span>
-                          )}
+                        <td className="hidden lg:table-cell px-3 py-3 xl:px-4 xl:py-4">
+                          {item.is_folder ? (groupPath || 'Main group') : <div className="space-y-1"><span className="block text-xs font-semibold text-[#1A1A1A]">{groupPath || 'General Kitchen'}</span><span className="block text-[10px] text-[#6B7280]">{getStorageArea(item)}</span></div>}
                         </td>
                         <td className="px-3 py-3 xl:px-4 xl:py-4">
                           {item.is_folder ? (
@@ -502,18 +589,19 @@ export default function Kitchen() {
                               <button 
                                 title="Add Item inside Folder" 
                                 onClick={() => {
-                                  setInventoryView('all');
+                                  setInventoryView('group_items');
                                   folderNavigation.openFolder(item);
                                   setItemForm({
                                     name: '',
                                     quantity: 0,
                                     unit: 'pcs',
                                     reorder_level: 5,
-                                    category: 'Other',
+                                    category: 'Consumables',
                                     notes: '',
                                     is_folder: false,
                                     parent_id: item.id,
                                     classification: '',
+                                    storage_area: '',
                                     unit_price: ''
                                   });
                                   setItemModal({ open: true, mode: 'add', data: null });
@@ -537,11 +625,12 @@ export default function Kitchen() {
                                 quantity: item.quantity, 
                                 unit: item.unit || 'pcs', 
                                 reorder_level: item.reorder_level ?? 5, 
-                                category: item.category ? (item.category.charAt(0).toUpperCase() + item.category.slice(1).toLowerCase()) : 'Other',
+                                category: item.category ? (item.category.charAt(0).toUpperCase() + item.category.slice(1).toLowerCase()) : 'Consumables',
                                 notes: item.notes || '',
                                 is_folder: !!item.is_folder,
                                 parent_id: item.parent_id || null,
                                 classification: item.classification || '',
+                                storage_area: item.storage_area || '',
                                 unit_price: item.unit_price != null ? item.unit_price : ''
                               });
                               setStaffMemberName(getDefaultStaffMemberName());
@@ -557,7 +646,7 @@ export default function Kitchen() {
                     <tr>
                       <td colSpan="7" className="px-6 py-12 text-center">
                         <p className="text-sm font-bold text-[#1A1A1A]">
-                          {inventoryView === 'low' ? 'No items are below their reorder level.' : inventoryView === 'ungrouped' ? 'All items have a group.' : inventoryView === 'recent' ? 'No items have activity in the last 30 days.' : inventoryView === 'browse' ? 'Create a group to begin organizing Kitchen.' : search ? 'No items match this search.' : 'This group is empty.'}
+                          {inventoryView === 'low' ? 'No items are below their reorder level.' : inventoryView === 'recent' ? 'No items have activity in the last 30 days.' : inventoryView === 'general' ? 'General Kitchen is empty.' : inventoryView === 'area_items' ? 'No items are listed for this storage area.' : search ? 'No items match this search.' : 'This group is empty.'}
                         </p>
                         <p className="mt-1 text-xs text-[#6B7280]">Items remain searchable across Kitchen, even when they are inside a group.</p>
                       </td>
@@ -566,7 +655,7 @@ export default function Kitchen() {
                 </tbody>
               </table>
             </div>
-          </div>
+          </div>}
         </div>
       ) : activeTab === 'history' ? (
         <div className="space-y-6">
@@ -856,9 +945,9 @@ export default function Kitchen() {
                   <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Parent group (optional)</label>
                   <select className="input-field" value={itemForm.parent_id || ''} onChange={e => setItemForm({ ...itemForm, parent_id: e.target.value ? Number(e.target.value) : null })}>
                     <option value="">Main Kitchen level</option>
-                    {items.filter(i => i.is_folder).map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+                    {items.filter(i => i.is_folder && getGroupDepth(i) === 1).map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
                   </select>
-                  <p className="px-1 text-xs text-[#6B7280]">Leave this empty for a main group. Add subgroups only when they help staff browse.</p>
+                  <p className="px-1 text-xs text-[#6B7280]">Leave this empty for a main group. One subgroup level keeps browsing simple.</p>
                 </div>
               )
             ) : (
@@ -870,27 +959,24 @@ export default function Kitchen() {
                     value={itemForm.parent_id || ''} 
                     onChange={e => setItemForm({...itemForm, parent_id: e.target.value ? parseInt(e.target.value) : null})}
                   >
-                    <option value="">Unsorted — add to a group later</option>
+                    <option value="">General Kitchen (default)</option>
                     {items.filter(i => i.is_folder && i.id !== itemModal.data?.id).map(f => (
-                      <option key={f.id} value={f.id}>{f.name}</option>
+                      <option key={f.id} value={f.id}>{getGroupPath(f) ? `${getGroupPath(f)} / ${f.name}` : f.name}</option>
                     ))}
                   </select>
-                  <p className="px-1 text-xs text-[#6B7280]">You can save without choosing a group and organize it later.</p>
+                  <p className="px-1 text-xs text-[#6B7280]">No group is required. If you leave this blank, the item appears in General Kitchen.</p>
                 </div>
 
                 <div className="space-y-1.5 col-span-2">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Classification (Optional)</label>
-                  <input className="input-field" value={itemForm.classification || ''} onChange={e => setItemForm({...itemForm, classification: e.target.value})} placeholder="e.g. Expiration Date, Supplier" />
+                  <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Extra label (optional)</label>
+                  <input className="input-field" value={itemForm.classification || ''} onChange={e => setItemForm({...itemForm, classification: e.target.value})} placeholder="e.g. local supplier, opened pack" />
                 </div>
 
                 <div className="space-y-1.5 col-span-2">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Item type (optional)</label>
-                  <select className="input-field" value={itemForm.category} onChange={e => setItemForm({...itemForm, category: e.target.value})}>
-                    <option value="Other">Other / not sure</option>
-                    <option value="Consumables">Consumables</option>
-                    <option value="Crockery">Crockery</option>
-                    <option value="Electronics">Electronics</option>
-                  </select>
+                  <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Storage area (optional)</label>
+                  <input className="input-field" list="kitchen-storage-areas" maxLength={120} value={itemForm.storage_area || ''} onChange={e => setItemForm({ ...itemForm, storage_area: e.target.value })} placeholder="e.g. Chiller, dry store, shelf 2" />
+                  <datalist id="kitchen-storage-areas">{storageAreas.map(([area]) => <option key={area} value={area} />)}</datalist>
+                  <p className="px-1 text-xs text-[#6B7280]">Type any location name. Leave blank to show it under Kitchen-wide.</p>
                 </div>
 
                 <div className="space-y-1.5">
