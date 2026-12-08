@@ -1,6 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 
-export default function FolderBreadcrumb({ breadcrumbs, navigateToFolder, itemCount, search = '', currentFolder, onAddItem }) {
+export default function FolderBreadcrumb({ breadcrumbs, navigateToFolder, itemCount, search = '', currentFolder, onAddItem, rootLabel = 'All items', emptyLabel = 'This folder is empty' }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F3F4F6] bg-white px-4 py-3 shadow-sm">
       <nav aria-label="Folder location" className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-bold">
@@ -10,7 +10,7 @@ export default function FolderBreadcrumb({ breadcrumbs, navigateToFolder, itemCo
           onClick={() => navigateToFolder(-1)}
           className={`rounded-lg px-2 py-1.5 transition-colors ${breadcrumbs.length ? 'text-[#6B7280] hover:bg-[#F9FAFB] hover:text-[#A0604E]' : 'text-[#A0604E]'}`}
         >
-          All items
+          {rootLabel}
         </button>
         {breadcrumbs.map((folder, index) => (
           <span key={folder.id} className="flex min-w-0 items-center gap-2">
@@ -32,7 +32,7 @@ export default function FolderBreadcrumb({ breadcrumbs, navigateToFolder, itemCo
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF]" aria-live="polite">
           {itemCount === 0
-            ? (search.trim() ? 'No matching items' : 'This folder is empty')
+            ? (search.trim() ? 'No matching items' : emptyLabel)
             : `${itemCount} ${itemCount === 1 ? 'item' : 'items'}`}
         </span>
         {currentFolder && onAddItem && (
