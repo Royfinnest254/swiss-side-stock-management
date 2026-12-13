@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import Modal from '../components/Modal';
 import InventoryQuantityFields from '../components/InventoryQuantityFields';
 import InventoryBehaviorFields from '../components/InventoryBehaviorFields';
+import InformationalKgField from '../components/InformationalKgField';
 import StaffMemberInput, { getDefaultStaffMemberName } from '../components/StaffMemberInput';
 import StockHistoryModal from '../components/StockHistoryModal';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
@@ -12,7 +13,7 @@ import { useFolderNavigation } from '../hooks/useFolderNavigation';
 import { CookingPot, Plus, Search, Loader2, Package, ArrowUpRight, ArrowDownLeft, Trash2, Clock, History, CheckCircle2, AlertCircle, Edit2, Wrench, Calendar, Filter, Folder } from 'lucide-react';
 
 export default function Kitchen() {
-  const [activeTab, setActiveTab] = useState('list'); 
+  const [activeTab, setActiveTab] = useState('list');
   const [items, setItems] = useState([]);
   const [recentItemIds, setRecentItemIds] = useState(new Set());
   const [transactions, setTransactions] = useState([]);
@@ -35,34 +36,34 @@ export default function Kitchen() {
   const [deleteModal, setDeleteModal] = useState({ open: false, data: null });
   const [resolveModal, setResolveModal] = useState({ open: false, data: null });
 
-  const [itemForm, setItemForm] = useState({ 
-    name: '', 
-    quantity: 0, 
-    unit: 'pcs', 
-    reorder_level: 5, 
+  const [itemForm, setItemForm] = useState({
+    name: '',
+    quantity: 0,
+    unit: 'pcs',
+    reorder_level: 5,
     category: 'Consumables',
-    notes: '', 
-    is_folder: false, 
+    notes: '',
+    is_folder: false,
     parent_id: null,
     classification: '',
     storage_area: '',
-    unit_price: '' 
+    unit_price: '', kg_on_hand: ''
   });
   const [stockQty, setStockQty] = useState('');
   const [stockDate, setStockDate] = useState(new Date().toISOString().split('T')[0]);
   const [customDateEnabled, setCustomDateEnabled] = useState(false);
   const [restockUnitPrice, setRestockUnitPrice] = useState('');
-  
+
   const [maintForm, setMaintForm] = useState({ description: '' });
   const [maintSearch, setMaintSearch] = useState('');
   const [selectedMaintItemIds, setSelectedMaintItemIds] = useState(new Set());
-  
+
   const [resolutionNotes, setResolutionNotes] = useState('');
   const [technicianName, setTechnicianName] = useState('');
   const [resolvedAt, setResolvedAt] = useState(new Date().toISOString().split('T')[0]);
 
-  useEffect(() => { 
-    fetchData(); 
+  useEffect(() => {
+    fetchData();
   }, [activeTab]);
 
   useEffect(() => {
@@ -104,10 +105,10 @@ export default function Kitchen() {
         const listData = await api.get('/kitchen/items');
         setItems(listData.results || listData);
       }
-    } catch (err) { 
-      toast.error('Failed to update kitchen records'); 
-    } finally { 
-      setLoading(false); 
+    } catch (err) {
+      toast.error('Failed to update kitchen records');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -127,7 +128,7 @@ export default function Kitchen() {
       parent_id: itemForm.parent_id || null,
       classification: itemForm.is_folder ? null : (itemForm.classification || null),
       storage_area: itemForm.is_folder ? null : (itemForm.storage_area || '').trim() || null,
-      unit_price: itemForm.is_folder ? null : (itemForm.unit_price !== '' ? parseFloat(itemForm.unit_price) : null)
+      unit_price: itemForm.is_folder ? null : (itemForm.unit_price !== '' ? parseFloat(itemForm.unit_price) : null), kg_on_hand: itemForm.is_folder ? null : itemForm.kg_on_hand
     };
     try {
       let savedItemId = itemModal.data?.id;
@@ -148,10 +149,10 @@ export default function Kitchen() {
       } else setInventoryView('general');
       setItemModal({ open: false, mode: 'add', data: null });
       fetchData();
-    } catch (err) { 
-      toast.error('Failed to save item'); 
-    } finally { 
-      setSubmitting(false); 
+    } catch (err) {
+      toast.error('Failed to save item');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -161,14 +162,14 @@ export default function Kitchen() {
     const isRestock = stockModal.type === 'restock';
     const endpoint = isRestock ? '/kitchen/restock' : '/kitchen/withdraw';
     try {
-      const response = await api.post(endpoint, { 
-        item_id: stockModal.data.id, 
+      const response = await api.post(endpoint, {
+        item_id: stockModal.data.id,
         quantity: parseFloat(stockQty),
         staff_member_name: staffMemberName.trim(),
         transaction_date: customDateEnabled ? stockDate : undefined,
         unit_price_paid: isRestock && restockUnitPrice !== '' ? parseFloat(restockUnitPrice) : undefined
       });
-      
+
       if (response.item) {
         setItems(prev => prev.map(item =>
           item.id === response.item.id ? { ...item, ...response.item } : item
@@ -184,10 +185,10 @@ export default function Kitchen() {
       setStockDate(new Date().toISOString().split('T')[0]);
       setCustomDateEnabled(false);
       setRestockUnitPrice('');
-    } catch (err) { 
-      toast.error(err.response?.data?.error || 'Update failed'); 
-    } finally { 
-      setSubmitting(false); 
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Update failed');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -205,10 +206,10 @@ export default function Kitchen() {
       setSelectedMaintItemIds(new Set());
       setMaintSearch('');
       fetchData();
-    } catch (err) { 
-      toast.error('Failed to log maintenance'); 
-    } finally { 
-      setSubmitting(false); 
+    } catch (err) {
+      toast.error('Failed to log maintenance');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -228,8 +229,8 @@ export default function Kitchen() {
       setTechnicianName('');
       setResolvedAt(new Date().toISOString().split('T')[0]);
       fetchData();
-    } catch (err) { 
-      toast.error('Resolution failed'); 
+    } catch (err) {
+      toast.error('Resolution failed');
     } finally {
       setSubmitting(false);
     }
@@ -261,10 +262,10 @@ export default function Kitchen() {
       toast.success('Item removed from records');
       setDeleteModal({ open: false, data: null });
       setItems(prev => prev.filter(i => i.id !== deleteModal.data.id));
-    } catch (err) { 
+    } catch (err) {
       toast.error(err.response?.data?.error || 'Deletion failed');
-    } finally { 
-      setSubmitting(false); 
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -342,8 +343,8 @@ export default function Kitchen() {
       return false;
     });
 
-  const maintFilteredItems = items.filter(i => 
-    !i.is_folder && 
+  const maintFilteredItems = items.filter(i =>
+    !i.is_folder &&
     i.name.toLowerCase().includes(maintSearch.toLowerCase())
   );
 
@@ -358,13 +359,13 @@ export default function Kitchen() {
   const openNewItemModal = () => {
     setStaffMemberName(getDefaultStaffMemberName());
     const areaFromView = inventoryView === 'area_items' && selectedStorageArea !== 'Kitchen-wide' ? selectedStorageArea : '';
-    setItemForm({ name: '', quantity: 0, unit: 'pcs', reorder_level: 5, category: 'Consumables', notes: '', is_folder: false, parent_id: (inventoryView === 'group_items' ? folderNavigation.currentFolder?.id : null) || null, classification: '', storage_area: areaFromView, unit_price: '' });
+    setItemForm({ name: '', quantity: 0, unit: 'pcs', reorder_level: 5, category: 'Consumables', notes: '', is_folder: false, parent_id: (inventoryView === 'group_items' ? folderNavigation.currentFolder?.id : null) || null, classification: '', storage_area: areaFromView, unit_price: '', kg_on_hand: '' });
     setItemModal({ open: true, mode: 'add', data: null });
   };
 
   const openNewGroupModal = () => {
     setStaffMemberName(getDefaultStaffMemberName());
-    setItemForm({ name: '', quantity: 0, unit: 'folder', reorder_level: 0, category: 'Consumables', notes: '', is_folder: true, parent_id: inventoryView === 'group_items' ? folderNavigation.currentFolder?.id || null : null, classification: '', storage_area: '', unit_price: '' });
+    setItemForm({ name: '', quantity: 0, unit: 'folder', reorder_level: 0, category: 'Consumables', notes: '', is_folder: true, parent_id: inventoryView === 'group_items' ? folderNavigation.currentFolder?.id || null : null, classification: '', storage_area: '', unit_price: '', kg_on_hand: '' });
     setItemModal({ open: true, mode: 'add', data: null });
   };
 
@@ -380,7 +381,7 @@ export default function Kitchen() {
           <h1 className="text-3xl font-black text-[#1A1A1A] tracking-tight uppercase">Kitchen</h1>
           <div className="flex gap-6 mt-8 overflow-x-auto scrollbar-hide pb-1">
             {[
-              { id: 'list', label: 'Items List' }, 
+              { id: 'list', label: 'Items List' },
               { id: 'maintenance', label: 'Maintenance Log' },
               { id: 'history', label: 'History' }
             ].map(tab => (
@@ -390,7 +391,7 @@ export default function Kitchen() {
         </div>
         {activeTab === 'list' && (
           <div className="flex flex-wrap gap-3">
-            {(!folderNavigation.currentFolder || folderNavigation.currentFolder.parent_id == null) && <button onClick={openNewGroupModal} className="btn-secondary inline-flex items-center justify-center gap-2 h-12 px-5"><Folder size={17} /> {folderNavigation.currentFolder ? 'NEW SUBGROUP' : 'NEW GROUP'}</button>}
+            <button onClick={openNewGroupModal} className="btn-secondary inline-flex items-center justify-center gap-2 h-12 px-5"><Folder size={17} /> {folderNavigation.currentFolder ? 'NEW SUBGROUP' : 'NEW GROUP'}</button>
             <button onClick={openNewItemModal} className="btn-primary inline-flex items-center justify-center gap-2 h-12 px-6 shadow-premium"><Plus size={18} /> {inventoryView === 'group_items' && folderNavigation.currentFolder ? 'ADD TO GROUP' : 'ADD ITEM'}</button>
           </div>
         )}
@@ -492,10 +493,11 @@ export default function Kitchen() {
               <table className="w-full text-left">
                 <thead>
                   <tr>
-                    
+
                     <th className="px-3 py-3 xl:px-4 xl:py-4">Item</th>
                     <th className="hidden lg:table-cell px-3 py-3 xl:px-4 xl:py-4">Group / area</th>
                     <th className="px-3 py-3 xl:px-4 xl:py-4">Stock</th>
+                    <th className="px-3 py-3 xl:px-4 xl:py-4">Kg on hand</th>
                     <th className="hidden xl:table-cell px-3 py-3 xl:px-4 xl:py-4">Unit Price</th>
                     <th className="hidden 2xl:table-cell px-3 py-3 xl:px-4 xl:py-4">Total Value</th>
                     <th className="hidden xl:table-cell px-3 py-3 xl:px-4 xl:py-4">Status</th>
@@ -549,6 +551,9 @@ export default function Kitchen() {
                             </>
                           )}
                         </td>
+                        <td className="px-3 py-3 xl:px-4 xl:py-4 font-semibold tabular-nums">
+                          {item.is_folder || item.kg_on_hand == null ? '—' : `${Number(item.kg_on_hand).toLocaleString(undefined, { maximumFractionDigits: 3 })} kg`}
+                        </td>
                         <td className="hidden xl:table-cell px-3 py-3 xl:px-4 xl:py-4">
                           {item.is_folder ? (
                             <span className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest">N/A</span>
@@ -586,8 +591,8 @@ export default function Kitchen() {
                         <td className="text-right px-3 py-3 xl:px-4 xl:py-4">
                           <div className="flex justify-end gap-2">
                             {item.is_folder ? (
-                              <button 
-                                title="Add Item inside Folder" 
+                              <button
+                                title="Add Item inside Folder"
                                 onClick={() => {
                                   setInventoryView('group_items');
                                   folderNavigation.openFolder(item);
@@ -602,10 +607,10 @@ export default function Kitchen() {
                                     parent_id: item.id,
                                     classification: '',
                                     storage_area: '',
-                                    unit_price: ''
+                                    unit_price: '', kg_on_hand: ''
                                   });
                                   setItemModal({ open: true, mode: 'add', data: null });
-                                }} 
+                                }}
                                 className="px-3 py-1.5 flex items-center gap-1 bg-[#FDF5F3] text-[#A0604E] text-[10px] font-black uppercase tracking-widest rounded-lg hover:bg-[#A0604E] hover:text-white transition-all"
                               >
                                 <Plus size={12} /> ADD ITEM
@@ -620,18 +625,18 @@ export default function Kitchen() {
                               <button type="button" title="See History" onClick={() => setHistoryItem(item)} className="w-8 h-8 flex items-center justify-center bg-[#EEF2FF] text-[#4338CA] rounded-full hover:scale-110 transition-transform"><History size={16} /></button>
                             )}
                             <button title="Edit Item" onClick={() => {
-                              setItemForm({ 
-                                name: item.name, 
-                                quantity: item.quantity, 
-                                unit: item.unit || 'pcs', 
-                                reorder_level: item.reorder_level ?? 5, 
+                              setItemForm({
+                                name: item.name,
+                                quantity: item.quantity,
+                                unit: item.unit || 'pcs',
+                                reorder_level: item.reorder_level ?? 5,
                                 category: item.category ? (item.category.charAt(0).toUpperCase() + item.category.slice(1).toLowerCase()) : 'Consumables',
                                 notes: item.notes || '',
                                 is_folder: !!item.is_folder,
                                 parent_id: item.parent_id || null,
                                 classification: item.classification || '',
                                 storage_area: item.storage_area || '',
-                                unit_price: item.unit_price != null ? item.unit_price : ''
+                                unit_price: item.unit_price != null ? item.unit_price : '', kg_on_hand: item.kg_on_hand ?? ''
                               });
                               setStaffMemberName(getDefaultStaffMemberName());
                               setItemModal({ open: true, mode: 'edit', data: item });
@@ -644,7 +649,7 @@ export default function Kitchen() {
                   })}
                   {visibleItems.length === 0 && (
                     <tr>
-                      <td colSpan="7" className="px-6 py-12 text-center">
+                      <td colSpan="8" className="px-6 py-12 text-center">
                         <p className="text-sm font-bold text-[#1A1A1A]">
                           {inventoryView === 'low' ? 'No items are below their reorder level.' : inventoryView === 'recent' ? 'No items have activity in the last 30 days.' : inventoryView === 'general' ? 'General Kitchen is empty.' : inventoryView === 'area_items' ? 'No items are listed for this storage area.' : search ? 'No items match this search.' : 'This group is empty.'}
                         </p>
@@ -718,20 +723,20 @@ export default function Kitchen() {
             <form onSubmit={handleMaintSubmit} className="space-y-6">
               <div className="space-y-1.5">
                 <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Target Item(s)</label>
-                <input 
-                  type="text" 
-                  className="input-field h-11 text-xs px-4 bg-gray-50 border-gray-100" 
-                  placeholder="Search items..." 
-                  value={maintSearch} 
-                  onChange={e => setMaintSearch(e.target.value)} 
+                <input
+                  type="text"
+                  className="input-field h-11 text-xs px-4 bg-gray-50 border-gray-100"
+                  placeholder="Search items..."
+                  value={maintSearch}
+                  onChange={e => setMaintSearch(e.target.value)}
                 />
                 <div className="max-h-48 overflow-y-auto border border-[#E5E7EB] rounded-2xl p-4 space-y-2 mt-2 bg-gray-50/50">
                   {maintFilteredItems.map(i => {
                     const isChecked = selectedMaintItemIds.has(i.id);
                     return (
                       <label key={i.id} className="flex items-center gap-3 cursor-pointer p-1.5 rounded-xl hover:bg-white transition-colors select-none">
-                        <input 
-                          type="checkbox" 
+                        <input
+                          type="checkbox"
                           className="w-4 h-4 rounded border-gray-300 text-[#A0604E] focus:ring-[#A0604E] transition-all"
                           checked={isChecked}
                           onChange={() => {
@@ -755,9 +760,9 @@ export default function Kitchen() {
                 {selectedMaintItemIds.size > 0 && (
                   <div className="flex justify-between items-center text-[9px] font-black text-[#A0604E] uppercase tracking-widest mt-2 px-1">
                     <span>{selectedMaintItemIds.size} item(s) selected</span>
-                    <button 
-                      type="button" 
-                      onClick={() => setSelectedMaintItemIds(new Set())} 
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMaintItemIds(new Set())}
                       className="hover:underline text-xs"
                     >
                       Clear Selection
@@ -825,11 +830,11 @@ export default function Kitchen() {
                         <td className="text-right px-6 py-4">
                           {m.status === 'pending' && (
                             <div className="flex justify-end gap-3 items-center">
-                              <button onClick={() => { 
-                                setResolveModal({ open: true, data: m }); 
-                                setResolutionNotes(''); 
-                                setTechnicianName(''); 
-                                setResolvedAt(new Date().toISOString().split('T')[0]); 
+                              <button onClick={() => {
+                                setResolveModal({ open: true, data: m });
+                                setResolutionNotes('');
+                                setTechnicianName('');
+                                setResolvedAt(new Date().toISOString().split('T')[0]);
                               }} className="text-[10px] font-black text-[#A0604E] uppercase tracking-widest hover:underline whitespace-nowrap">
                                 Mark Resolved
                               </button>
@@ -859,7 +864,7 @@ export default function Kitchen() {
             <span className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest block mb-2">Current Balance</span>
             <div className="text-4xl font-black text-[#1A1A1A] tracking-tighter">{stockModal.data?.quantity} <span className="text-lg opacity-40">{stockModal.data?.unit}</span></div>
           </div>
-          
+
           <div className="space-y-4">
             <div className="space-y-1.5">
               <label className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest ml-1">Transaction Quantity</label>
@@ -891,7 +896,7 @@ export default function Kitchen() {
                   <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider">Edit Date</span>
                 </label>
               </div>
-              
+
               {customDateEnabled ? (
                 <div className="relative animate-in fade-in zoom-in-95 duration-150">
                   <input type="date" className="input-field h-14 pl-12" value={stockDate} onChange={e => setStockDate(e.target.value)} max={new Date().toISOString().split('T')[0]} required />
@@ -918,19 +923,20 @@ export default function Kitchen() {
         <form onSubmit={handleSaveItem} className="space-y-6">
           {!itemForm.is_folder && <InventoryBehaviorFields value={inventoryBehavior} onChange={setInventoryBehavior} reorderLevel={itemForm.reorder_level} onReorderLevelChange={value => setItemForm(prev => ({ ...prev, reorder_level: value }))} />}
           <div className="grid grid-cols-2 gap-6">
+            {!itemForm.is_folder && <InformationalKgField value={itemForm.kg_on_hand} onChange={e => setItemForm(prev => ({ ...prev, kg_on_hand: e.target.value }))} />}
             <div className="space-y-1.5 col-span-2">
               <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">{itemForm.is_folder ? 'Group name' : 'Item name'}</label>
               <input className="input-field" value={itemForm.name} onChange={e => setItemForm({...itemForm, name: e.target.value})} required placeholder={itemForm.is_folder ? 'e.g. Food & Ingredients' : 'e.g. Basmati Rice'} />
             </div>
 
             <div className="space-y-1.5 col-span-2 flex items-center gap-3 bg-gray-50 p-4 rounded-2xl border border-gray-100/80">
-              <input 
-                type="checkbox" 
+              <input
+                type="checkbox"
                 id="is_folder"
                 className="w-5 h-5 rounded border-gray-300 text-[#A0604E] focus:ring-[#A0604E] transition-all cursor-pointer"
                 checked={itemForm.is_folder}
                 onChange={e => setItemForm({
-                  ...itemForm, 
+                  ...itemForm,
                   is_folder: e.target.checked,
                 })}
               />
@@ -945,18 +951,18 @@ export default function Kitchen() {
                   <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Parent group (optional)</label>
                   <select className="input-field" value={itemForm.parent_id || ''} onChange={e => setItemForm({ ...itemForm, parent_id: e.target.value ? Number(e.target.value) : null })}>
                     <option value="">Main Kitchen level</option>
-                    {items.filter(i => i.is_folder && getGroupDepth(i) === 1).map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+                    {items.filter(i => i.is_folder && i.id !== itemModal.data?.id).map(folder => <option key={folder.id} value={folder.id}>{getGroupPath(folder) ? `${getGroupPath(folder)} / ${folder.name}` : folder.name}</option>)}
                   </select>
-                  <p className="px-1 text-xs text-[#6B7280]">Leave this empty for a main group. One subgroup level keeps browsing simple.</p>
+                  <p className="px-1 text-xs text-[#6B7280]">Leave this empty for a main group, or choose any group to create a nested folder.</p>
                 </div>
               )
             ) : (
               <>
                 <div className="space-y-1.5 col-span-2">
                   <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Group (optional)</label>
-                  <select 
-                    className="input-field" 
-                    value={itemForm.parent_id || ''} 
+                  <select
+                    className="input-field"
+                    value={itemForm.parent_id || ''}
                     onChange={e => setItemForm({...itemForm, parent_id: e.target.value ? parseInt(e.target.value) : null})}
                   >
                     <option value="">General Kitchen (default)</option>
@@ -1015,34 +1021,34 @@ export default function Kitchen() {
           </div>
           <div className="space-y-1.5">
             <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Serviced By (Technician / Company)</label>
-            <input 
-              type="text" 
-              className="input-field h-12" 
-              value={technicianName} 
-              onChange={e => setTechnicianName(e.target.value)} 
-              required 
-              placeholder="e.g. John Doe, Technical Services Ltd." 
+            <input
+              type="text"
+              className="input-field h-12"
+              value={technicianName}
+              onChange={e => setTechnicianName(e.target.value)}
+              required
+              placeholder="e.g. John Doe, Technical Services Ltd."
             />
           </div>
           <div className="space-y-1.5">
             <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Resolution Date</label>
-            <input 
-              type="date" 
-              className="input-field h-12" 
-              value={resolvedAt} 
-              onChange={e => setResolvedAt(e.target.value)} 
-              required 
-              max={new Date().toISOString().split('T')[0]} 
+            <input
+              type="date"
+              className="input-field h-12"
+              value={resolvedAt}
+              onChange={e => setResolvedAt(e.target.value)}
+              required
+              max={new Date().toISOString().split('T')[0]}
             />
           </div>
           <div className="space-y-1.5">
             <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Resolution Summary / Notes</label>
-            <textarea 
-              className="input-field min-h-[100px] py-4" 
-              value={resolutionNotes} 
-              onChange={e => setResolutionNotes(e.target.value)} 
-              required 
-              placeholder="Describe what was done to fix this issue (e.g. replaced parts, tightened screws, refilled fluids)..." 
+            <textarea
+              className="input-field min-h-[100px] py-4"
+              value={resolutionNotes}
+              onChange={e => setResolutionNotes(e.target.value)}
+              required
+              placeholder="Describe what was done to fix this issue (e.g. replaced parts, tightened screws, refilled fluids)..."
               autoFocus
             />
           </div>

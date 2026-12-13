@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import Modal from '../components/Modal';
 import InventoryQuantityFields from '../components/InventoryQuantityFields';
 import InventoryBehaviorFields from '../components/InventoryBehaviorFields';
+import InformationalKgField from '../components/InformationalKgField';
 import StaffMemberInput, { getDefaultStaffMemberName } from '../components/StaffMemberInput';
 import StockHistoryModal from '../components/StockHistoryModal';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
@@ -12,7 +13,7 @@ import { useFolderNavigation } from '../hooks/useFolderNavigation';
 import { ShoppingBag, Plus, Search, Loader2, Package, ArrowUpRight, ArrowDownLeft, Trash2, Clock, History, CheckCircle2, AlertCircle, Wrench, Calendar, Filter, Folder } from 'lucide-react';
 
 export default function Shop() {
-  const [activeTab, setActiveTab] = useState('list'); 
+  const [activeTab, setActiveTab] = useState('list');
   const [items, setItems] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [maintenance, setMaintenance] = useState([]);
@@ -35,24 +36,24 @@ export default function Shop() {
   const [staffMemberName, setStaffMemberName] = useState(getDefaultStaffMemberName);
   const [deleteModal, setDeleteModal] = useState({ open: false, data: null });
 
-  const [itemForm, setItemForm] = useState({ 
-    name: '', 
-    quantity: 0, 
-    unit: 'pcs', 
-    reorder_level: 5, 
-    notes: '', 
-    category: 'Merchandise', 
-    is_folder: false, 
+  const [itemForm, setItemForm] = useState({
+    name: '',
+    quantity: 0,
+    unit: 'pcs',
+    reorder_level: 5,
+    notes: '',
+    category: 'Merchandise',
+    is_folder: false,
     parent_id: null,
     classification: '',
-    unit_price: '' 
+    unit_price: '', kg_on_hand: ''
   });
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [stockQty, setStockQty] = useState('');
   const [stockDate, setStockDate] = useState(new Date().toISOString().split('T')[0]);
   const [customDateEnabled, setCustomDateEnabled] = useState(false);
   const [restockUnitPrice, setRestockUnitPrice] = useState('');
-  
+
   // Maintenance states matching Gym / Spa / Kitchen / Laundry
   const [maintForm, setMaintForm] = useState({ description: '' });
   const [maintSearch, setMaintSearch] = useState('');
@@ -62,8 +63,8 @@ export default function Shop() {
   const [technicianName, setTechnicianName] = useState('');
   const [resolvedAt, setResolvedAt] = useState(new Date().toISOString().split('T')[0]);
 
-  useEffect(() => { 
-    fetchData(); 
+  useEffect(() => {
+    fetchData();
   }, [activeTab]);
 
   useEffect(() => {
@@ -95,14 +96,14 @@ export default function Shop() {
         const itemsData = await api.get('/shop/items');
         setItems(itemsData.results || itemsData);
       }
-    } catch (err) { 
-      toast.error('Failed to update shop records'); 
-    } finally { 
-      setLoading(false); 
+    } catch (err) {
+      toast.error('Failed to update shop records');
+    } finally {
+      setLoading(false);
     }
   };
 
-  
+
   const toggleSelection = (id) => {
     const newSelection = new Set(selectedItemIds);
     if (newSelection.has(id)) newSelection.delete(id);
@@ -142,7 +143,7 @@ export default function Shop() {
       is_folder: itemForm.is_folder ? 1 : 0,
       parent_id: itemForm.is_folder ? null : (itemForm.parent_id || null),
       classification: itemForm.is_folder ? null : (itemForm.classification || null),
-      unit_price: itemForm.is_folder ? null : (itemForm.unit_price !== '' ? parseFloat(itemForm.unit_price) : null)
+      unit_price: itemForm.is_folder ? null : (itemForm.unit_price !== '' ? parseFloat(itemForm.unit_price) : null), kg_on_hand: itemForm.is_folder ? null : itemForm.kg_on_hand
     };
 
     try {
@@ -155,7 +156,7 @@ export default function Shop() {
         toast.success('Item added to records');
       } else {
         await api.put(`/shop/items/${itemModal.data.id}`, payload);
-        setItems(prev => prev.map(item => 
+        setItems(prev => prev.map(item =>
           item.id === itemModal.data.id ? { ...item, ...payload } : item
         ));
         toast.success('Item records updated');
@@ -163,10 +164,10 @@ export default function Shop() {
       if (!itemForm.is_folder && savedItemId) await api.put(`/reports/inventory-settings/shop_items/${savedItemId}`, { ...inventoryBehavior, reorder_level: payload.reorder_level });
       setItemModal({ open: false, mode: 'add', data: null });
       fetchData();
-    } catch (err) { 
-      toast.error('Failed to save item'); 
-    } finally { 
-      setSubmitting(false); 
+    } catch (err) {
+      toast.error('Failed to save item');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -176,14 +177,14 @@ export default function Shop() {
     const isRestock = stockModal.type === 'restock';
     const endpoint = isRestock ? '/shop/restock' : '/shop/withdraw';
     try {
-      const response = await api.post(endpoint, { 
-        item_id: stockModal.data.id, 
+      const response = await api.post(endpoint, {
+        item_id: stockModal.data.id,
         quantity: parseFloat(stockQty),
         staff_member_name: staffMemberName.trim(),
         transaction_date: customDateEnabled ? stockDate : undefined,
         unit_price_paid: isRestock && restockUnitPrice !== '' ? parseFloat(restockUnitPrice) : undefined
       });
-      
+
       if (response.item) {
         setItems(prev => prev.map(item =>
           item.id === response.item.id ? { ...item, ...response.item } : item
@@ -198,10 +199,10 @@ export default function Shop() {
       setStockDate(new Date().toISOString().split('T')[0]);
       setCustomDateEnabled(false);
       setRestockUnitPrice('');
-    } catch (err) { 
-      toast.error(err.response?.data?.error || 'Update failed'); 
-    } finally { 
-      setSubmitting(false); 
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Update failed');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -211,7 +212,7 @@ export default function Shop() {
     setSubmitting(true);
     try {
       const selectedItems = items.filter(i => selectedMaintItemIds.has(i.id));
-      await Promise.all(selectedItems.map(item => 
+      await Promise.all(selectedItems.map(item =>
         api.post('/needs', {
           request_type: 'Maintenance',
           item: item.name,
@@ -226,10 +227,10 @@ export default function Shop() {
       setSelectedMaintItemIds(new Set());
       setMaintSearch('');
       fetchData();
-    } catch (err) { 
-      toast.error('Failed to log maintenance'); 
-    } finally { 
-      setSubmitting(false); 
+    } catch (err) {
+      toast.error('Failed to log maintenance');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -249,8 +250,8 @@ export default function Shop() {
       setTechnicianName('');
       setResolvedAt(new Date().toISOString().split('T')[0]);
       fetchData();
-    } catch (err) { 
-      toast.error('Resolution failed'); 
+    } catch (err) {
+      toast.error('Resolution failed');
     } finally {
       setSubmitting(false);
     }
@@ -270,8 +271,8 @@ export default function Shop() {
     }
   };
 
-  const maintFilteredItems = items.filter(i => 
-    !i.is_folder && 
+  const maintFilteredItems = items.filter(i =>
+    !i.is_folder &&
     i.name.toLowerCase().includes(maintSearch.toLowerCase())
   );
 
@@ -287,10 +288,10 @@ export default function Shop() {
       toast.success('Item removed from records');
       setDeleteModal({ open: false, data: null });
       setItems(prev => prev.filter(i => i.id !== deleteModal.data.id));
-    } catch (err) { 
+    } catch (err) {
       toast.error(err.response?.data?.error || 'Deletion failed');
-    } finally { 
-      setSubmitting(false); 
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -309,7 +310,7 @@ export default function Shop() {
   const visibleItems = folderNavigation.getVisibleItems(filtered, search);
   const openNewItemModal = () => {
     setStaffMemberName(getDefaultStaffMemberName());
-    setItemForm({ name: '', quantity: 0, unit: 'pcs', reorder_level: 5, notes: '', category: 'Merchandise', is_folder: false, parent_id: (folderNavigation.currentFolder?.id || null), classification: '', unit_price: '' });
+    setItemForm({ name: '', quantity: 0, unit: 'pcs', reorder_level: 5, notes: '', category: 'Merchandise', is_folder: false, parent_id: (folderNavigation.currentFolder?.id || null), classification: '', unit_price: '', kg_on_hand: '' });
     setItemModal({ open: true, mode: 'add', data: null });
   };
 
@@ -325,7 +326,7 @@ export default function Shop() {
           <h1 className="text-3xl font-black text-[#1A1A1A] tracking-tight uppercase">Shop</h1>
           <div className="flex gap-6 mt-8 overflow-x-auto scrollbar-hide pb-1">
             {[
-              { id: 'list', label: 'Items List' }, 
+              { id: 'list', label: 'Items List' },
               { id: 'maintenance', label: 'Maintenance Log' },
               { id: 'history', label: 'History' }
             ].map(tab => (
@@ -363,9 +364,10 @@ export default function Shop() {
               <table className="w-full text-left">
                 <thead>
                   <tr>
-                    
+
                     <th className="px-6 py-4">Item</th>
                     <th className="px-6 py-4">Stock</th>
+                    <th className="px-6 py-4">Kg on hand</th>
                     <th className="hidden md:table-cell px-6 py-4">Unit Price</th>
                     <th className="hidden lg:table-cell px-6 py-4">Total Value</th>
                     <th className="hidden md:table-cell px-6 py-4">Status</th>
@@ -415,6 +417,9 @@ export default function Shop() {
                             </>
                           )}
                         </td>
+                        <td className="px-6 py-4 font-semibold tabular-nums">
+                          {item.is_folder || item.kg_on_hand == null ? '—' : `${Number(item.kg_on_hand).toLocaleString(undefined, { maximumFractionDigits: 3 })} kg`}
+                        </td>
                         <td className="px-6 py-4">
                           {item.is_folder ? (
                             <span className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest">N/A</span>
@@ -452,8 +457,8 @@ export default function Shop() {
                         <td className="text-right px-6 py-4">
                           <div className="flex justify-end gap-2">
                             {item.is_folder ? (
-                              <button 
-                                title="Add Item inside Folder" 
+                              <button
+                                title="Add Item inside Folder"
                                 onClick={() => {
                                   setItemForm({
                                     name: '',
@@ -465,10 +470,10 @@ export default function Shop() {
                                     is_folder: false,
                                     parent_id: item.id,
                                     classification: '',
-                                    unit_price: ''
+                                    unit_price: '', kg_on_hand: ''
                                   });
                                   setItemModal({ open: true, mode: 'add', data: null });
-                                }} 
+                                }}
                                 className="px-3 py-1.5 flex items-center gap-1 bg-[#FDF5F3] text-[#A0604E] text-[10px] font-black uppercase tracking-widest rounded-lg hover:bg-[#A0604E] hover:text-white transition-all"
                               >
                                 <Plus size={12} /> ADD ITEM
@@ -483,17 +488,17 @@ export default function Shop() {
                               <button type="button" title="See History" onClick={() => setHistoryItem(item)} className="w-8 h-8 flex items-center justify-center bg-[#EEF2FF] text-[#4338CA] rounded-full hover:scale-110 transition-transform"><History size={16} /></button>
                             )}
                             <button title="Edit Item" onClick={() => {
-                              setItemForm({ 
-                                name: item.name, 
-                                quantity: item.quantity, 
-                                unit: item.unit || 'pcs', 
-                                reorder_level: item.reorder_level, 
-                                notes: item.notes || '', 
+                              setItemForm({
+                                name: item.name,
+                                quantity: item.quantity,
+                                unit: item.unit || 'pcs',
+                                reorder_level: item.reorder_level,
+                                notes: item.notes || '',
                                 category: item.category || 'Merchandise',
                                 is_folder: !!item.is_folder,
                                 parent_id: item.parent_id || null,
                                 classification: item.classification || '',
-                                unit_price: item.unit_price != null ? item.unit_price : ''
+                                unit_price: item.unit_price != null ? item.unit_price : '', kg_on_hand: item.kg_on_hand ?? ''
                               });
                               setStaffMemberName(getDefaultStaffMemberName());
                               setItemModal({ open: true, mode: 'edit', data: item });
@@ -570,20 +575,20 @@ export default function Shop() {
             <form onSubmit={handleMaintSubmit} className="space-y-6">
               <div className="space-y-1.5">
                 <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Target Item(s)</label>
-                <input 
-                  type="text" 
-                  className="input-field h-11 text-xs px-4 bg-gray-50 border-gray-100" 
-                  placeholder="Search items..." 
-                  value={maintSearch} 
-                  onChange={e => setMaintSearch(e.target.value)} 
+                <input
+                  type="text"
+                  className="input-field h-11 text-xs px-4 bg-gray-50 border-gray-100"
+                  placeholder="Search items..."
+                  value={maintSearch}
+                  onChange={e => setMaintSearch(e.target.value)}
                 />
                 <div className="max-h-48 overflow-y-auto border border-[#E5E7EB] rounded-2xl p-4 space-y-2 mt-2 bg-gray-50/50">
                   {maintFilteredItems.map(i => {
                     const isChecked = selectedMaintItemIds.has(i.id);
                     return (
                       <label key={i.id} className="flex items-center gap-3 cursor-pointer p-1.5 rounded-xl hover:bg-white transition-colors select-none">
-                        <input 
-                          type="checkbox" 
+                        <input
+                          type="checkbox"
                           className="w-4 h-4 rounded border-gray-300 text-[#A0604E] focus:ring-[#A0604E] transition-all"
                           checked={isChecked}
                           onChange={() => {
@@ -607,9 +612,9 @@ export default function Shop() {
                 {selectedMaintItemIds.size > 0 && (
                   <div className="flex justify-between items-center text-[9px] font-black text-[#A0604E] uppercase tracking-widest mt-2 px-1">
                     <span>{selectedMaintItemIds.size} item(s) selected</span>
-                    <button 
-                      type="button" 
-                      onClick={() => setSelectedMaintItemIds(new Set())} 
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMaintItemIds(new Set())}
                       className="hover:underline text-xs"
                     >
                       Clear Selection
@@ -677,11 +682,11 @@ export default function Shop() {
                         <td className="text-right px-6 py-4">
                           {m.status === 'pending' && (
                             <div className="flex justify-end gap-3 items-center">
-                              <button onClick={() => { 
-                                setResolveModal({ open: true, data: m }); 
-                                setResolutionNotes(''); 
-                                setTechnicianName(''); 
-                                setResolvedAt(new Date().toISOString().split('T')[0]); 
+                              <button onClick={() => {
+                                setResolveModal({ open: true, data: m });
+                                setResolutionNotes('');
+                                setTechnicianName('');
+                                setResolvedAt(new Date().toISOString().split('T')[0]);
                               }} className="text-[10px] font-black text-[#A0604E] uppercase tracking-widest hover:underline whitespace-nowrap">
                                 Mark Resolved
                               </button>
@@ -704,7 +709,7 @@ export default function Shop() {
         </div>
       )}
 
-      
+
       {/* MODALS */}
       <Modal isOpen={stockModal.open} onClose={() => { setStockModal({ open: false, type: 'restock', data: null }); setCustomDateEnabled(false); setRestockUnitPrice(''); }} title={`${stockModal.type === 'restock' ? 'Restock' : 'Withdraw'} - ${stockModal.data?.name}`}>
         <form onSubmit={handleStockUpdate} className="space-y-6 py-4">
@@ -712,7 +717,7 @@ export default function Shop() {
             <span className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest block mb-2">Current Balance</span>
             <div className="text-4xl font-black text-[#1A1A1A] tracking-tighter">{stockModal.data?.quantity} <span className="text-lg opacity-40">{stockModal.data?.unit || 'pcs'}</span></div>
           </div>
-          
+
           <div className="space-y-4">
             <div className="space-y-1.5">
               <label className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest ml-1">Transaction Quantity</label>
@@ -744,7 +749,7 @@ export default function Shop() {
                   <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider">Edit Date</span>
                 </label>
               </div>
-              
+
               {customDateEnabled ? (
                 <div className="relative animate-in fade-in zoom-in-95 duration-150">
                   <input type="date" className="input-field h-14 pl-12" value={stockDate} onChange={e => setStockDate(e.target.value)} max={new Date().toISOString().split('T')[0]} required />
@@ -770,6 +775,7 @@ export default function Shop() {
       <Modal isOpen={itemModal.open} onClose={() => setItemModal({ ...itemModal, open: false })} title={itemModal.mode === 'add' ? 'Register Item' : 'Modify Item'}>
         <form onSubmit={handleSaveItem} className="space-y-6">
           <InventoryBehaviorFields value={inventoryBehavior} onChange={setInventoryBehavior} reorderLevel={itemForm.reorder_level} onReorderLevelChange={value => setItemForm(prev => ({ ...prev, reorder_level: value }))} disabled={itemForm.is_folder} />
+          {!itemForm.is_folder && <InformationalKgField value={itemForm.kg_on_hand} onChange={e => setItemForm(prev => ({ ...prev, kg_on_hand: e.target.value }))} />}
           {itemModal.mode === 'add' && (
             <div className="flex gap-4 p-1 bg-gray-100 rounded-xl mb-4">
               <button type="button" onClick={() => setItemForm({...itemForm, is_folder: false})} className={`flex-1 py-2 text-xs font-bold rounded-lg ${!itemForm.is_folder ? 'bg-white shadow text-[#A0604E]' : 'text-gray-500'}`}>Single Item</button>
@@ -788,14 +794,14 @@ export default function Shop() {
               <option value="Office Supplies">Office Supplies</option>
             </select>
           </div>
-          
+
           {!itemForm.is_folder && (
             <>
               <div className="space-y-1.5">
                 <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Parent Folder (Optional)</label>
-                <select 
-                  className="input-field" 
-                  value={itemForm.parent_id || ''} 
+                <select
+                  className="input-field"
+                  value={itemForm.parent_id || ''}
                   onChange={e => setItemForm({...itemForm, parent_id: e.target.value ? parseInt(e.target.value) : null})}
                 >
                   <option value="">No parent folder...</option>
@@ -838,7 +844,7 @@ export default function Shop() {
         </form>
       </Modal>
 
-      
+
       <Modal isOpen={isBulkMaintenanceModalOpen} onClose={() => setIsBulkMaintenanceModalOpen(false)} title={`Log Maintenance (${selectedItemIds.size} items)`}>
         <form onSubmit={handleBulkMaintenance} className="space-y-6 py-4">
           <div className="space-y-1.5">
@@ -878,34 +884,34 @@ export default function Shop() {
           </div>
           <div className="space-y-1.5">
             <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Serviced By (Technician / Company)</label>
-            <input 
-              type="text" 
-              className="input-field h-12" 
-              value={technicianName} 
-              onChange={e => setTechnicianName(e.target.value)} 
-              required 
-              placeholder="e.g. John Doe, Technical Services Ltd." 
+            <input
+              type="text"
+              className="input-field h-12"
+              value={technicianName}
+              onChange={e => setTechnicianName(e.target.value)}
+              required
+              placeholder="e.g. John Doe, Technical Services Ltd."
             />
           </div>
           <div className="space-y-1.5">
             <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Resolution Date</label>
-            <input 
-              type="date" 
-              className="input-field h-12" 
-              value={resolvedAt} 
-              onChange={e => setResolvedAt(e.target.value)} 
-              required 
-              max={new Date().toISOString().split('T')[0]} 
+            <input
+              type="date"
+              className="input-field h-12"
+              value={resolvedAt}
+              onChange={e => setResolvedAt(e.target.value)}
+              required
+              max={new Date().toISOString().split('T')[0]}
             />
           </div>
           <div className="space-y-1.5">
             <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Resolution Summary / Notes</label>
-            <textarea 
-              className="input-field min-h-[100px] py-4" 
-              value={resolutionNotes} 
-              onChange={e => setResolutionNotes(e.target.value)} 
-              required 
-              placeholder="Describe what was done to fix this issue (e.g. replaced parts, tightened screws, refilled fluids)..." 
+            <textarea
+              className="input-field min-h-[100px] py-4"
+              value={resolutionNotes}
+              onChange={e => setResolutionNotes(e.target.value)}
+              required
+              placeholder="Describe what was done to fix this issue (e.g. replaced parts, tightened screws, refilled fluids)..."
               autoFocus
             />
           </div>

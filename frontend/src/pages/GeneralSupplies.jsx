@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import Modal from '../components/Modal';
 import InventoryQuantityFields from '../components/InventoryQuantityFields';
 import InventoryBehaviorFields from '../components/InventoryBehaviorFields';
+import InformationalKgField from '../components/InformationalKgField';
 import StaffMemberInput, { getDefaultStaffMemberName } from '../components/StaffMemberInput';
 import StockHistoryModal from '../components/StockHistoryModal';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
@@ -28,7 +29,7 @@ export default function GeneralSupplies() {
   const [staffMemberName, setStaffMemberName] = useState(getDefaultStaffMemberName);
   const [deleteModal, setDeleteModal] = useState({ open: false, data: null });
 
-  const [itemForm, setItemForm] = useState({ name: '', quantity: 0, unit: 'pcs', reorder_level: 5, notes: '', category: 'Other', is_folder: false, classification: '', parent_id: null, unit_price: '' });
+  const [itemForm, setItemForm] = useState({ name: '', quantity: 0, unit: 'pcs', reorder_level: 5, notes: '', category: 'Other', is_folder: false, classification: '', parent_id: null, unit_price: '', kg_on_hand: '' });
   const [stockQty, setStockQty] = useState('');
   const [stockDate, setStockDate] = useState(new Date().toISOString().split('T')[0]);
   const [customDateEnabled, setCustomDateEnabled] = useState(false);
@@ -88,7 +89,7 @@ export default function GeneralSupplies() {
       is_folder: itemForm.is_folder ? 1 : 0,
       parent_id: itemForm.is_folder ? null : (itemForm.parent_id || null),
       classification: itemForm.is_folder ? null : (itemForm.classification || null),
-      unit_price: itemForm.is_folder ? null : (itemForm.unit_price !== '' ? parseFloat(itemForm.unit_price) : null)
+      unit_price: itemForm.is_folder ? null : (itemForm.unit_price !== '' ? parseFloat(itemForm.unit_price) : null), kg_on_hand: itemForm.is_folder ? null : itemForm.kg_on_hand
     };
     try {
       if (itemModal.mode === 'add') {
@@ -164,7 +165,7 @@ export default function GeneralSupplies() {
   const visibleItems = folderNavigation.getVisibleItems(filtered, search);
   const openNewItemModal = () => {
     setStaffMemberName(getDefaultStaffMemberName());
-    setItemForm({ name: '', quantity: 0, unit: 'pcs', reorder_level: 5, notes: '', category: 'Other', is_folder: false, classification: '', parent_id: (folderNavigation.currentFolder?.id || null), unit_price: '' });
+    setItemForm({ name: '', quantity: 0, unit: 'pcs', reorder_level: 5, notes: '', category: 'Other', is_folder: false, classification: '', parent_id: (folderNavigation.currentFolder?.id || null), unit_price: '', kg_on_hand: '' });
     setItemModal({ open: true, mode: 'add', data: null });
   };
 
@@ -195,6 +196,7 @@ export default function GeneralSupplies() {
               <tr className="bg-[#F9FAFB]">
                 <th className="px-6 py-4">Supply Detail</th>
                 <th className="px-6 py-4">Stock Balance</th>
+                <th className="px-6 py-4">Kg on hand</th>
                 <th className="hidden md:table-cell px-6 py-4">Unit Price</th>
                 <th className="hidden lg:table-cell px-6 py-4">Total Value</th>
                 <th className="hidden md:table-cell px-6 py-4">Status</th>
@@ -242,6 +244,9 @@ export default function GeneralSupplies() {
                               <span className="md:hidden mt-1 block text-[10px] font-black text-[#A0604E] uppercase tracking-widest">Price: KES {item.unit_price != null && item.unit_price !== '' ? parseFloat(item.unit_price).toFixed(2) : '—'}</span>
                         </>
                       )}
+                    </td>
+                    <td className="px-6 py-4 font-semibold tabular-nums">
+                      {item.is_folder || item.kg_on_hand == null ? '—' : `${Number(item.kg_on_hand).toLocaleString(undefined, { maximumFractionDigits: 3 })} kg`}
                     </td>
                     <td className="px-6 py-4">
                       {item.is_folder ? (
@@ -291,7 +296,7 @@ export default function GeneralSupplies() {
                                 is_folder: false,
                                 classification: '',
                                 parent_id: item.id,
-                                unit_price: ''
+                                unit_price: '', kg_on_hand: ''
                               });
                               setItemModal({ open: true, mode: 'add', data: null });
                             }}
@@ -321,7 +326,7 @@ export default function GeneralSupplies() {
                               is_folder: !!item.is_folder,
                               classification: item.classification || '',
                               parent_id: item.parent_id || null,
-                              unit_price: item.unit_price != null ? item.unit_price : ''
+                              unit_price: item.unit_price != null ? item.unit_price : '', kg_on_hand: item.kg_on_hand ?? ''
                             });
                             setStaffMemberName(getDefaultStaffMemberName());
                             setItemModal({ open: true, mode: 'edit', data: item });
@@ -403,6 +408,7 @@ export default function GeneralSupplies() {
       <Modal isOpen={itemModal.open} onClose={() => setItemModal({ ...itemModal, open: false })} title={itemModal.mode === 'add' ? 'Register Item' : 'Modify Item'}>
         <form onSubmit={handleSaveItem} className="space-y-6">
           <InventoryBehaviorFields value={inventoryBehavior} onChange={setInventoryBehavior} reorderLevel={itemForm.reorder_level} onReorderLevelChange={value => setItemForm(prev => ({ ...prev, reorder_level: value }))} disabled={itemForm.is_folder} />
+          {!itemForm.is_folder && <InformationalKgField value={itemForm.kg_on_hand} onChange={e => setItemForm(prev => ({ ...prev, kg_on_hand: e.target.value }))} />}
           {itemModal.mode === 'add' && (
             <div className="flex gap-4 p-1 bg-gray-100 rounded-xl mb-4">
               <button type="button" onClick={() => setItemForm({...itemForm, is_folder: false})} className={`flex-1 py-2 text-xs font-bold rounded-lg ${!itemForm.is_folder ? 'bg-white shadow text-[#A0604E]' : 'text-gray-500'}`}>Single Item</button>

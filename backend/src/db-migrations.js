@@ -210,6 +210,7 @@ async function runAutoMigrations() {
     for (const [itemTable, transactionTable] of quantityTables) {
       if (await tableExists(itemTable)) {
         await addColumnIfMissing(itemTable, 'opened_quantity_remaining', 'DECIMAL(12,3) NULL DEFAULT NULL');
+        await addColumnIfMissing(itemTable, 'kg_on_hand', 'DECIMAL(12,3) NULL DEFAULT NULL');
         // Stock adjustment routes update these timestamps across inventory modules.
         await addColumnIfMissing(itemTable, 'last_withdrawn_at', 'DATETIME NULL');
         await addColumnIfMissing(itemTable, 'last_restocked_at', 'DATETIME NULL');
@@ -346,6 +347,7 @@ async function runAutoMigrations() {
     await addColumnIfMissing('shopping_list_items', 'inventory_item_id', 'INT DEFAULT NULL');
     await addColumnIfMissing('shopping_list_items', 'source_table', 'VARCHAR(50) DEFAULT NULL');
     await addColumnIfMissing('shopping_list_items', 'is_edited', 'TINYINT(1) NOT NULL DEFAULT 0');
+    await addColumnIfMissing('shopping_list_items', 'is_included', 'TINYINT(1) NOT NULL DEFAULT 1');
     if (await tableExists('shopping_list_items')) {
       await ensureDecimalColumn('shopping_list_items', 'suggested_quantity');
     }
