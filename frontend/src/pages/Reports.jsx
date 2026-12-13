@@ -85,7 +85,7 @@ export default function Reports() {
       toast.success(`${reportDepartment === 'all' ? 'Operations' : 'Department'} PDF downloaded successfully!`, { id: toastId });
     } catch (err) {
       console.error(err);
-      toast.error('Failed to compile and download operations statement.', { id: toastId });
+      toast.error(err?.error || err?.message || 'Failed to compile and download operations statement.', { id: toastId });
     }
   };
 
@@ -110,7 +110,7 @@ export default function Reports() {
     } catch (err) {
       console.error('[Fetch Analytics Error]', err);
       setError(true);
-      toast.error('Operational metrics synchronization failed');
+      toast.error(err?.error || err?.message || 'Operational metrics synchronization failed');
     } finally {
       setLoading(false);
     }

@@ -57,33 +57,59 @@ function reportRangeLabel(range, inclusiveEnd = false) {
 
 async function getActivityRows(range) {
   const [rows] = await pool.query(`
-    SELECT 'Kitchen' AS module, i.name AS item_name, COALESCE(t.unit, i.unit) AS unit, t.action, t.quantity, t.transaction_date, u.display_name AS action_by
+    SELECT CONVERT('Kitchen' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS module,
+      CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS item_name,
+      CONVERT(COALESCE(t.unit, i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS unit,
+      CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci AS action, t.quantity, t.transaction_date,
+      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS action_by
     FROM kitchen_transactions t JOIN kitchen_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
     WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
     UNION ALL
-    SELECT 'Spa', i.name, COALESCE(t.unit, i.unit), t.action, t.quantity, t.transaction_date, u.display_name
+    SELECT CONVERT('Spa' USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(COALESCE(t.unit, i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci, t.quantity, t.transaction_date,
+      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci
     FROM spa_transactions t JOIN spa_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
     WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
     UNION ALL
-    SELECT 'Shop', i.name, COALESCE(t.unit, i.unit), t.action, t.quantity, t.transaction_date, u.display_name
+    SELECT CONVERT('Shop' USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(COALESCE(t.unit, i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci, t.quantity, t.transaction_date,
+      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci
     FROM shop_transactions t JOIN shop_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
     WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
     UNION ALL
-    SELECT 'Gym', i.name, COALESCE(t.unit, i.unit), t.action, t.quantity, t.transaction_date, u.display_name
+    SELECT CONVERT('Gym' USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(COALESCE(t.unit, i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci, t.quantity, t.transaction_date,
+      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci
     FROM gym_transactions t JOIN gym_inventory i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
     WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
     UNION ALL
-    SELECT 'Supplies', i.name, COALESCE(t.unit, i.unit), t.action, t.quantity, t.transaction_date, u.display_name
+    SELECT CONVERT('Supplies' USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(COALESCE(t.unit, i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci, t.quantity, t.transaction_date,
+      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci
     FROM supplies_transactions t JOIN supplies_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
     WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
     UNION ALL
-    SELECT 'Laundry', i.name, COALESCE(t.unit, i.unit), t.action, t.quantity, t.transaction_date, u.display_name
+    SELECT CONVERT('Laundry' USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(COALESCE(t.unit, i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci, t.quantity, t.transaction_date,
+      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci
     FROM laundry_transactions t JOIN laundry_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
     WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
     UNION ALL
-    SELECT 'General Supplies', i.name, COALESCE(t.unit, i.unit),
-      CASE WHEN t.type = 'RESTOCK' THEN 'restock' WHEN t.type = 'WITHDRAWAL' THEN 'withdraw' ELSE 'edited' END,
-      t.quantity, t.created_at, COALESCE(u.display_name, u.email)
+    SELECT CONVERT('General Supplies' USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(COALESCE(t.unit, i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(CASE WHEN t.type = 'RESTOCK' THEN 'restock' WHEN t.type = 'WITHDRAWAL' THEN 'withdraw' ELSE 'edited' END USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      t.quantity, t.created_at, CONVERT(COALESCE(u.display_name, u.email) USING utf8mb4) COLLATE utf8mb4_unicode_ci
     FROM transactions t JOIN general_supplies i ON t.item_id = i.id
     LEFT JOIN users u ON t.recorded_by_user_id = u.id
     WHERE t.item_source = 'general_supplies' AND t.created_at >= ? AND t.created_at < DATE_ADD(?, INTERVAL 1 DAY)
@@ -413,45 +439,65 @@ router.get('/movements', async (req, res) => {
   const moduleMap = {
     kitchen: {
       moduleName: 'Kitchen',
-      query: `SELECT 'Kitchen' as module, i.name as item_name, t.action, t.quantity, t.transaction_date, u.display_name as action_by
+      query: `SELECT CONVERT('Kitchen' USING utf8mb4) COLLATE utf8mb4_unicode_ci as module,
+                CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci as item_name,
+                CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci as action, t.quantity, t.transaction_date,
+                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by
               FROM kitchen_transactions t JOIN kitchen_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
               WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)`
     },
     spa: {
       moduleName: 'Spa',
-      query: `SELECT 'Spa' as module, i.name as item_name, t.action, t.quantity, t.transaction_date, u.display_name as action_by
+      query: `SELECT CONVERT('Spa' USING utf8mb4) COLLATE utf8mb4_unicode_ci as module,
+                CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci as item_name,
+                CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci as action, t.quantity, t.transaction_date,
+                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by
               FROM spa_transactions t JOIN spa_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
               WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)`
     },
     shop: {
       moduleName: 'Shop',
-      query: `SELECT 'Shop' as module, i.name as item_name, t.action, t.quantity, t.transaction_date, u.display_name as action_by
+      query: `SELECT CONVERT('Shop' USING utf8mb4) COLLATE utf8mb4_unicode_ci as module,
+                CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci as item_name,
+                CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci as action, t.quantity, t.transaction_date,
+                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by
               FROM shop_transactions t JOIN shop_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
               WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)`
     },
     gym: {
       moduleName: 'Gym',
-      query: `SELECT 'Gym' as module, i.name as item_name, t.action, t.quantity, t.transaction_date, u.display_name as action_by
+      query: `SELECT CONVERT('Gym' USING utf8mb4) COLLATE utf8mb4_unicode_ci as module,
+                CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci as item_name,
+                CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci as action, t.quantity, t.transaction_date,
+                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by
               FROM gym_transactions t JOIN gym_inventory i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
               WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)`
     },
     supplies: {
       moduleName: 'Supplies',
-      query: `SELECT 'Supplies' as module, i.name as item_name, t.action, t.quantity, t.transaction_date, u.display_name as action_by
+      query: `SELECT CONVERT('Supplies' USING utf8mb4) COLLATE utf8mb4_unicode_ci as module,
+                CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci as item_name,
+                CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci as action, t.quantity, t.transaction_date,
+                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by
               FROM supplies_transactions t JOIN supplies_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
               WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)`
     },
     laundry: {
       moduleName: 'Laundry',
-      query: `SELECT 'Laundry' as module, i.name as item_name, t.action, t.quantity, t.transaction_date, u.display_name as action_by
+      query: `SELECT CONVERT('Laundry' USING utf8mb4) COLLATE utf8mb4_unicode_ci as module,
+                CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci as item_name,
+                CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci as action, t.quantity, t.transaction_date,
+                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by
               FROM laundry_transactions t JOIN laundry_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
               WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)`
     },
     general_supplies: {
       moduleName: 'General Supplies',
-      query: `SELECT 'General Supplies' as module, i.name as item_name,
-                CASE WHEN t.type = 'RESTOCK' THEN 'restock' WHEN t.type = 'WITHDRAWAL' THEN 'withdraw' ELSE 'edited' END as action,
-                t.quantity, t.created_at as transaction_date, COALESCE(u.display_name, u.email) as action_by
+      query: `SELECT CONVERT('General Supplies' USING utf8mb4) COLLATE utf8mb4_unicode_ci as module,
+                CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci as item_name,
+                CONVERT(CASE WHEN t.type = 'RESTOCK' THEN 'restock' WHEN t.type = 'WITHDRAWAL' THEN 'withdraw' ELSE 'edited' END USING utf8mb4) COLLATE utf8mb4_unicode_ci as action,
+                t.quantity, t.created_at as transaction_date,
+                CONVERT(COALESCE(u.display_name, u.email) USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by
               FROM transactions t JOIN general_supplies i ON t.item_id = i.id LEFT JOIN users u ON t.recorded_by_user_id = u.id
               WHERE t.item_source = 'general_supplies' AND t.created_at >= ? AND t.created_at < DATE_ADD(?, INTERVAL 1 DAY)`
     }
