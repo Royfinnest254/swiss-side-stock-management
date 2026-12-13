@@ -9,6 +9,7 @@ import StaffMemberInput, { getDefaultStaffMemberName } from '../components/Staff
 import StockHistoryModal from '../components/StockHistoryModal';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
 import FolderBreadcrumb from '../components/FolderBreadcrumb';
+import InventoryDashboard from '../components/InventoryDashboard';
 import { useFolderNavigation } from '../hooks/useFolderNavigation';
 import { Flower2, Plus, Search, Loader2, Package, ArrowUpRight, ArrowDownLeft, Trash2, Clock, History, CheckCircle2, AlertCircle, Edit2, Wrench, Calendar, Filter, Folder } from 'lucide-react';
 
@@ -20,6 +21,7 @@ export default function Spa() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [search, setSearch] = useState('');
+  const [inventoryView, setInventoryView] = useState('browse');
 
   // Date filters for History
   const [fromDate, setFromDate] = useState('');
@@ -112,7 +114,7 @@ export default function Spa() {
       category: itemForm.is_folder ? 'Product' : itemForm.category,
       notes: itemForm.notes,
       is_folder: itemForm.is_folder ? 1 : 0,
-      parent_id: itemForm.is_folder ? null : (itemForm.parent_id || null),
+      parent_id: itemForm.parent_id || null,
       classification: itemForm.classification || null,
       unit_price: itemForm.is_folder ? null : (itemForm.unit_price !== '' ? parseFloat(itemForm.unit_price) : null), kg_on_hand: itemForm.is_folder ? null : itemForm.kg_on_hand
     };
@@ -277,11 +279,23 @@ export default function Spa() {
   );
 
   const folderNavigation = useFolderNavigation(items);
-  const visibleItems = folderNavigation.getVisibleItems(filtered, search);
+  const visibleItems = inventoryView === 'all'
+    ? filtered.filter(item => !item.is_folder)
+    : inventoryView === 'low'
+      ? filtered.filter(item => !item.is_folder && (item.item_type || 'stocked') === 'stocked' && Number(item.reorder_level) > 0 && Number(item.quantity) < Number(item.reorder_level))
+      : inventoryView === 'unfiled'
+        ? filtered.filter(item => !item.is_folder && (item.parent_id == null || !items.some(folder => folder.is_folder && String(folder.id) === String(item.parent_id))))
+        : inventoryView === 'browse' && !folderNavigation.currentFolder
+          ? filtered.filter(item => item.is_folder && item.parent_id == null)
+          : folderNavigation.getVisibleItems(filtered, '');
   const openNewItemModal = () => {
     setStaffMemberName(getDefaultStaffMemberName());
     setItemForm({ name: '', category: 'Product', quantity: 0, unit: 'pcs', reorder_level: 5, notes: '', is_folder: false, parent_id: (folderNavigation.currentFolder?.id || null), classification: '', unit_price: '', kg_on_hand: '' });
     setItemModal({ open: true, mode: 'add', data: null });
+  };
+  const openNewFolderModal = () => {
+    openNewItemModal();
+    setItemForm(prev => ({ ...prev, is_folder: true, unit: 'folder', quantity: 0, reorder_level: 0, parent_id: folderNavigation.currentFolder?.id || null }));
   };
 
   if (loading && !items.length && !maintenance.length && !transactions.length) return (
@@ -323,13 +337,23 @@ export default function Spa() {
               </button>
             ))}
           </div>
+          <InventoryDashboard
+            items={items}
+            view={inventoryView}
+            currentFolder={folderNavigation.currentFolder}
+            onChangeView={(view) => { setInventoryView(view); if (view !== 'all') setSearch(''); folderNavigation.navigateToFolder(-1); }}
+            onOpenFolder={folderNavigation.openFolder}
+            onCreateFolder={openNewFolderModal}
+          />
           <div className="flex items-center gap-3 bg-white border border-[#F3F4F6] rounded-2xl px-6 py-1 max-w-md shadow-sm">
             <Search className="text-[#9CA3AF]" size={18} />
-            <input className="bg-transparent border-none focus:ring-0 w-full h-11 text-[14px] placeholder:text-[#9CA3AF]" placeholder="Search items..." value={search} onChange={(e) => { setSearch(e.target.value); folderNavigation.navigateToFolder(-1); }} />
+            <input className="bg-transparent border-none focus:ring-0 w-full h-11 text-[14px] placeholder:text-[#9CA3AF]" placeholder="Search items..." value={search} onChange={(e) => { setSearch(e.target.value); setInventoryView('all'); folderNavigation.navigateToFolder(-1); }} />
           </div>
 
-          <FolderBreadcrumb breadcrumbs={folderNavigation.breadcrumbs} navigateToFolder={folderNavigation.navigateToFolder} itemCount={visibleItems.length} search={search} currentFolder={folderNavigation.currentFolder} onAddItem={openNewItemModal} />
-          <div className="system-card p-0 overflow-hidden shadow-sm">
+          {!(inventoryView === 'browse' && !folderNavigation.currentFolder) && (
+            <FolderBreadcrumb breadcrumbs={folderNavigation.breadcrumbs} navigateToFolder={folderNavigation.navigateToFolder} itemCount={visibleItems.length} search={search} currentFolder={folderNavigation.currentFolder} onAddItem={openNewItemModal} />
+          )}
+          <div className={inventoryView === 'browse' && !folderNavigation.currentFolder ? 'hidden' : 'system-card p-0 overflow-hidden shadow-sm'}>
             <div className="overflow-x-auto table-scroll">
               <table className="w-full text-left">
                 <thead>
@@ -761,7 +785,7 @@ export default function Spa() {
                 onChange={e => setItemForm({
                   ...itemForm,
                   is_folder: e.target.checked,
-                  parent_id: e.target.checked ? null : itemForm.parent_id
+                  parent_id: e.target.checked ? (folderNavigation.currentFolder?.id || itemForm.parent_id || null) : itemForm.parent_id
                 })}
               />
               <label htmlFor="is_folder" className="text-xs font-black uppercase tracking-widest text-[#1A1A1A] cursor-pointer select-none">
@@ -769,6 +793,17 @@ export default function Spa() {
               </label>
             </div>
 
+            {itemForm.is_folder && (
+              <div className="space-y-1.5 col-span-2">
+                <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Parent folder (optional)</label>
+                <select className="input-field" value={itemForm.parent_id || ''} onChange={e => setItemForm(prev => ({ ...prev, parent_id: e.target.value ? parseInt(e.target.value, 10) : null }))}>
+                  <option value="">Top level group</option>
+                  {items.filter(folder => folder.is_folder && String(folder.id) !== String(itemModal.data?.id)).map(folder => (
+                    <option key={folder.id} value={folder.id}>{folder.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             {!itemForm.is_folder && (
               <>
                 <div className="space-y-1.5 col-span-2">
