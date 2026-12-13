@@ -210,12 +210,16 @@ async function runAutoMigrations() {
     for (const [itemTable, transactionTable] of quantityTables) {
       if (await tableExists(itemTable)) {
         await addColumnIfMissing(itemTable, 'opened_quantity_remaining', 'DECIMAL(12,3) NULL DEFAULT NULL');
+        // Stock adjustment routes update these timestamps across inventory modules.
+        await addColumnIfMissing(itemTable, 'last_withdrawn_at', 'DATETIME NULL');
+        await addColumnIfMissing(itemTable, 'last_restocked_at', 'DATETIME NULL');
         await ensureDecimalColumn(itemTable, 'quantity');
         await ensureDecimalColumn(itemTable, 'reorder_level');
       }
       if (transactionTable && await tableExists(transactionTable)) {
         await ensureDecimalColumn(transactionTable, 'quantity');
         await addColumnIfMissing(transactionTable, 'unit', 'VARCHAR(50) DEFAULT NULL');
+        await addColumnIfMissing(transactionTable, 'unit_price_paid', 'DECIMAL(10,2) NULL');
         await addColumnIfMissing(transactionTable, 'staff_member_name', 'VARCHAR(100) NULL');
         try {
           await pool.query(
