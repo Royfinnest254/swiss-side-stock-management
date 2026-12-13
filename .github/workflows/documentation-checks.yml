@@ -1,0 +1,34 @@
+name: Documentation link check
+
+on:
+  pull_request:
+    paths:
+      - '**.md'
+      - 'docs/**'
+      - 'scripts/check-doc-links.js'
+      - '.github/workflows/documentation-checks.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - '**.md'
+      - 'docs/**'
+      - 'scripts/check-doc-links.js'
+      - '.github/workflows/documentation-checks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  local-markdown-links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check local Markdown targets
+        run: node scripts/check-doc-links.js\n

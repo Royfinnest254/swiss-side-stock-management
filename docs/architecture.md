@@ -74,3 +74,5 @@ flowchart TD
 ```
 
 The workflow needs the `FTP_SERVER`, `FTP_USERNAME`, `FTP_PASSWORD`, and `FTP_TARGET_DIR` GitHub Actions secrets. It uses Node.js 22. The workflow, not the old versioned ZIP scripts, is the active automated deployment path.
+
+The records in [architecture decisions](architecture/decisions/) distinguish current implementation from unverified historical rationale. A selected Git-based timeline is in [architecture history](15-project-history/architecture-history.md).\n

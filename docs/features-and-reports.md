@@ -2,7 +2,7 @@
 
 ## Inventory and stock activity
 
-The interface has department pages for Kitchen, Spa, Shop, Gym, Supplies, and Laundry, plus General Supplies and accommodation features. Inventory records can be grouped in folders. Stock movements are recorded through the department API routes and saved in MySQL. The dashboard provides cross-inventory metrics and search through `/api/dashboard`.
+The interface has department pages for Kitchen, Spa, Shop, Gym, Supplies, and Laundry, plus General Supplies and accommodation features. Inventory records can be grouped in folders. Stock movements are recorded through the department API routes and saved in MySQL. The dashboard provides cross-inventory search and several metrics through `/api/dashboard`, but endpoint coverage is not uniform: for example, search includes General Supplies while the dashboard stock and recent-movement unions currently cover six traditional inventory tables. See the [Dashboard module notes](04-modules/dashboard.md) before assuming a dashboard total includes every module.
 
 ## Shopping lists and the generated reorder draft
 
@@ -66,4 +66,4 @@ The Reports screen offers time periods, analytics and movement data, a downloada
 
 The detailed activity query in `backend/src/routes/reports.js` reads transaction tables for Kitchen, Spa, Shop, Gym, Supplies, and Laundry. General Supplies uses a shared `transactions` route/table and is not currently part of that same detailed activity query. Check the individual report endpoint before assuming every report includes every feature area.
 
-The system can only report activity that was recorded in its database. It does not scan receipts or infer purchases from external sources.
+The system can only report activity that was recorded in its database. It does not scan receipts or infer purchases from external sources.\n
