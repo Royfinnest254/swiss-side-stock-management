@@ -58,6 +58,7 @@ export default function Reports() {
   const [transactions, setTransactions] = useState([]);
   const [usageEntries, setUsageEntries] = useState([]);
   const [dateRange, setDateRange] = useState('7d');
+  const [reportDepartment, setReportDepartment] = useState('all');
 
   // Email delivery states
   const [emailModalOpen, setEmailModalOpen] = useState(false);
@@ -70,18 +71,18 @@ export default function Reports() {
     const toastId = toast.loading('Compiling operations statement PDF...');
     try {
       const range = getDateRange(dateRange);
-      const params = new URLSearchParams({ period: dateRange, from: range.from, to: range.to });
+      const params = new URLSearchParams({ period: dateRange, from: range.from, to: range.to, department: reportDepartment });
       const response = await api.get(`/reports/statement-download?${params}`, { responseType: 'blob' });
       const blob = response instanceof Blob ? response : new Blob([response.data || response], { type: 'application/pdf' });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `Swiss_Side_Activity_${range.from}_to_${range.to}.pdf`);
+      link.setAttribute('download', `Swiss_Side_${reportDepartment === 'all' ? 'Activity' : reportDepartment}_${range.from}_to_${range.to}.pdf`);
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      toast.success('Operations statement PDF downloaded successfully!', { id: toastId });
+      toast.success(`${reportDepartment === 'all' ? 'Operations' : 'Department'} PDF downloaded successfully!`, { id: toastId });
     } catch (err) {
       console.error(err);
       toast.error('Failed to compile and download operations statement.', { id: toastId });
@@ -98,6 +99,7 @@ export default function Reports() {
           from: range.from,
           to: range.to,
           limit: '100',
+          ...(reportDepartment === 'all' ? {} : { module: reportDepartment }),
         })}`),
         api.get(`/reports/analytics?${new URLSearchParams(range)}`),
         api.get(`/usage-tracking/report?${new URLSearchParams(range)}`)
@@ -117,7 +119,7 @@ export default function Reports() {
   useEffect(() => {
     const timer = setTimeout(fetchData, 0);
     return () => clearTimeout(timer);
-  }, [dateRange]);
+  }, [dateRange, reportDepartment]);
 
   const handleEmailReport = async (e) => {
     e.preventDefault();
@@ -152,11 +154,18 @@ export default function Reports() {
           <h1 className="text-3xl font-black text-[#1A1A1A] tracking-tight uppercase">Operational Intelligence</h1>
         </div>
         <div className="flex flex-wrap gap-3">
+          <label className="sr-only" htmlFor="report-department">Choose report department</label>
+          <select id="report-department" value={reportDepartment} onChange={event => setReportDepartment(event.target.value)} className="input-field h-12 min-w-[180px]">
+            <option value="all">All departments</option>
+            <option value="kitchen">Kitchen</option><option value="spa">Spa</option><option value="shop">Shop</option>
+            <option value="gym">Gym</option><option value="supplies">Supplies</option><option value="laundry">Laundry</option>
+            <option value="general_supplies">General Supplies</option>
+          </select>
           <button
             onClick={handleDownloadStatement}
             className="h-12 px-6 bg-white text-[#1A1A1A] border border-[#E5E7EB] rounded-xl text-[11px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-[#F9FAFB] transition-all"
           >
-            <Download size={16} /> Download PDF Statement
+            <Download size={16} /> Download {reportDepartment === 'all' ? 'PDF Statement' : 'Department PDF'}
           </button>
           <button 
             onClick={() => setEmailModalOpen(true)}

@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import Modal from '../components/Modal';
 import InventoryQuantityFields from '../components/InventoryQuantityFields';
 import InventoryBehaviorFields from '../components/InventoryBehaviorFields';
+import InformationalKgField from '../components/InformationalKgField';
 import StaffMemberInput, { getDefaultStaffMemberName } from '../components/StaffMemberInput';
 import StockHistoryModal from '../components/StockHistoryModal';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
@@ -12,7 +13,7 @@ import { useFolderNavigation } from '../hooks/useFolderNavigation';
 import { Flower2, Plus, Search, Loader2, Package, ArrowUpRight, ArrowDownLeft, Trash2, Clock, History, CheckCircle2, AlertCircle, Edit2, Wrench, Calendar, Filter, Folder } from 'lucide-react';
 
 export default function Spa() {
-  const [activeTab, setActiveTab] = useState('list'); 
+  const [activeTab, setActiveTab] = useState('list');
   const [items, setItems] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [maintenance, setMaintenance] = useState([]);
@@ -32,35 +33,35 @@ export default function Spa() {
   const [deleteModal, setDeleteModal] = useState({ open: false, data: null });
   const [resolveModal, setResolveModal] = useState({ open: false, data: null });
 
-  const [itemForm, setItemForm] = useState({ 
-    name: '', 
-    category: 'Product', 
-    quantity: 0, 
-    unit: 'pcs', 
-    reorder_level: 5, 
-    notes: '', 
-    is_folder: false, 
+  const [itemForm, setItemForm] = useState({
+    name: '',
+    category: 'Product',
+    quantity: 0,
+    unit: 'pcs',
+    reorder_level: 5,
+    notes: '',
+    is_folder: false,
     parent_id: null,
     classification: '',
-    unit_price: '' 
+    unit_price: '', kg_on_hand: ''
   });
-  
+
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [stockQty, setStockQty] = useState('');
   const [stockDate, setStockDate] = useState(new Date().toISOString().split('T')[0]);
   const [customDateEnabled, setCustomDateEnabled] = useState(false);
   const [restockUnitPrice, setRestockUnitPrice] = useState('');
-  
+
   const [maintForm, setMaintForm] = useState({ description: '' });
   const [maintSearch, setMaintSearch] = useState('');
   const [selectedMaintItemIds, setSelectedMaintItemIds] = useState(new Set());
-  
+
   const [resolutionNotes, setResolutionNotes] = useState('');
   const [technicianName, setTechnicianName] = useState('');
   const [resolvedAt, setResolvedAt] = useState(new Date().toISOString().split('T')[0]);
 
-  useEffect(() => { 
-    fetchData(); 
+  useEffect(() => {
+    fetchData();
   }, [activeTab]);
 
   useEffect(() => {
@@ -90,14 +91,14 @@ export default function Spa() {
         const listData = await api.get('/spa/items');
         setItems(listData.results || listData);
       }
-    } catch (err) { 
-      toast.error('Failed to update spa records'); 
-    } finally { 
-      setLoading(false); 
+    } catch (err) {
+      toast.error('Failed to update spa records');
+    } finally {
+      setLoading(false);
     }
   };
 
-  
+
   const handleSaveItem = async (e) => {
     e.preventDefault();
     setSubmitting(true);
@@ -113,7 +114,7 @@ export default function Spa() {
       is_folder: itemForm.is_folder ? 1 : 0,
       parent_id: itemForm.is_folder ? null : (itemForm.parent_id || null),
       classification: itemForm.classification || null,
-      unit_price: itemForm.is_folder ? null : (itemForm.unit_price !== '' ? parseFloat(itemForm.unit_price) : null)
+      unit_price: itemForm.is_folder ? null : (itemForm.unit_price !== '' ? parseFloat(itemForm.unit_price) : null), kg_on_hand: itemForm.is_folder ? null : itemForm.kg_on_hand
     };
     try {
       let savedItemId = itemModal.data?.id;
@@ -128,10 +129,10 @@ export default function Spa() {
       if (!itemForm.is_folder && savedItemId) await api.put(`/reports/inventory-settings/spa_items/${savedItemId}`, { ...inventoryBehavior, reorder_level: payload.reorder_level });
       setItemModal({ open: false, mode: 'add', data: null });
       fetchData();
-    } catch (err) { 
-      toast.error('Failed to save item'); 
-    } finally { 
-      setSubmitting(false); 
+    } catch (err) {
+      toast.error('Failed to save item');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -141,14 +142,14 @@ export default function Spa() {
     const isRestock = stockModal.type === 'restock';
     const endpoint = isRestock ? '/spa/restock' : '/spa/withdraw';
     try {
-      const response = await api.post(endpoint, { 
-        item_id: stockModal.data.id, 
+      const response = await api.post(endpoint, {
+        item_id: stockModal.data.id,
         quantity: parseFloat(stockQty),
         staff_member_name: staffMemberName.trim(),
         transaction_date: customDateEnabled ? stockDate : undefined,
         unit_price_paid: isRestock && restockUnitPrice !== '' ? parseFloat(restockUnitPrice) : undefined
       });
-      
+
       if (response.item) {
         setItems(prev => prev.map(item =>
           item.id === response.item.id ? { ...item, ...response.item } : item
@@ -163,10 +164,10 @@ export default function Spa() {
       setStockDate(new Date().toISOString().split('T')[0]);
       setCustomDateEnabled(false);
       setRestockUnitPrice('');
-    } catch (err) { 
-      toast.error(err.response?.data?.error || 'Update failed'); 
-    } finally { 
-      setSubmitting(false); 
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Update failed');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -184,10 +185,10 @@ export default function Spa() {
       setSelectedMaintItemIds(new Set());
       setMaintSearch('');
       fetchData();
-    } catch (err) { 
-      toast.error('Failed to log maintenance'); 
-    } finally { 
-      setSubmitting(false); 
+    } catch (err) {
+      toast.error('Failed to log maintenance');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -207,8 +208,8 @@ export default function Spa() {
       setTechnicianName('');
       setResolvedAt(new Date().toISOString().split('T')[0]);
       fetchData();
-    } catch (err) { 
-      toast.error('Resolution failed'); 
+    } catch (err) {
+      toast.error('Resolution failed');
     } finally {
       setSubmitting(false);
     }
@@ -240,10 +241,10 @@ export default function Spa() {
       toast.success('Item removed from records');
       setDeleteModal({ open: false, data: null });
       setItems(prev => prev.filter(i => i.id !== deleteModal.data.id));
-    } catch (err) { 
+    } catch (err) {
       toast.error(err.response?.data?.error || 'Deletion failed');
-    } finally { 
-      setSubmitting(false); 
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -270,8 +271,8 @@ export default function Spa() {
       return false;
     });
 
-  const maintFilteredItems = items.filter(i => 
-    !i.is_folder && 
+  const maintFilteredItems = items.filter(i =>
+    !i.is_folder &&
     i.name.toLowerCase().includes(maintSearch.toLowerCase())
   );
 
@@ -279,7 +280,7 @@ export default function Spa() {
   const visibleItems = folderNavigation.getVisibleItems(filtered, search);
   const openNewItemModal = () => {
     setStaffMemberName(getDefaultStaffMemberName());
-    setItemForm({ name: '', category: 'Product', quantity: 0, unit: 'pcs', reorder_level: 5, notes: '', is_folder: false, parent_id: (folderNavigation.currentFolder?.id || null), classification: '', unit_price: '' });
+    setItemForm({ name: '', category: 'Product', quantity: 0, unit: 'pcs', reorder_level: 5, notes: '', is_folder: false, parent_id: (folderNavigation.currentFolder?.id || null), classification: '', unit_price: '', kg_on_hand: '' });
     setItemModal({ open: true, mode: 'add', data: null });
   };
 
@@ -295,7 +296,7 @@ export default function Spa() {
           <h1 className="text-3xl font-black text-[#1A1A1A] tracking-tight uppercase">Spa</h1>
           <div className="flex gap-6 mt-8 overflow-x-auto scrollbar-hide pb-1">
             {[
-              { id: 'list', label: 'Items List' }, 
+              { id: 'list', label: 'Items List' },
               { id: 'maintenance', label: 'Maintenance Log' },
               { id: 'history', label: 'History' }
             ].map(tab => (
@@ -333,9 +334,10 @@ export default function Spa() {
               <table className="w-full text-left">
                 <thead>
                   <tr>
-                    
+
                     <th className="px-6 py-4">Item</th>
                     <th className="px-6 py-4">Stock</th>
+                    <th className="px-6 py-4">Kg on hand</th>
                     <th className="hidden md:table-cell px-6 py-4">Unit Price</th>
                     <th className="hidden lg:table-cell px-6 py-4">Total Value</th>
                     <th className="hidden md:table-cell px-6 py-4">Status</th>
@@ -385,6 +387,9 @@ export default function Spa() {
                             </>
                           )}
                         </td>
+                        <td className="px-6 py-4 font-semibold tabular-nums">
+                          {item.is_folder || item.kg_on_hand == null ? '—' : `${Number(item.kg_on_hand).toLocaleString(undefined, { maximumFractionDigits: 3 })} kg`}
+                        </td>
                         <td className="px-6 py-4">
                           {item.is_folder ? (
                             <span className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest">N/A</span>
@@ -422,8 +427,8 @@ export default function Spa() {
                         <td className="text-right px-6 py-4">
                           <div className="flex justify-end gap-2">
                             {item.is_folder ? (
-                              <button 
-                                title="Add Item inside Folder" 
+                              <button
+                                title="Add Item inside Folder"
                                 onClick={() => {
                                   setItemForm({
                                     name: '',
@@ -435,10 +440,10 @@ export default function Spa() {
                                     is_folder: false,
                                     parent_id: item.id,
                                     classification: '',
-                                    unit_price: ''
+                                    unit_price: '', kg_on_hand: ''
                                   });
                                   setItemModal({ open: true, mode: 'add', data: null });
-                                }} 
+                                }}
                                 className="px-3 py-1.5 flex items-center gap-1 bg-[#FDF5F3] text-[#A0604E] text-[10px] font-black uppercase tracking-widest rounded-lg hover:bg-[#A0604E] hover:text-white transition-all"
                               >
                                 <Plus size={12} /> ADD ITEM
@@ -453,17 +458,17 @@ export default function Spa() {
                               <button type="button" title="See History" onClick={() => setHistoryItem(item)} className="w-8 h-8 flex items-center justify-center bg-[#EEF2FF] text-[#4338CA] rounded-full hover:scale-110 transition-transform"><History size={16} /></button>
                             )}
                             <button title="Edit Item" onClick={() => {
-                              setItemForm({ 
-                                name: item.name, 
-                                category: item.section ? (item.section.toLowerCase().includes('equip') ? 'Equipment' : 'Product') : (item.category || 'Product'), 
-                                quantity: item.quantity, 
-                                unit: item.unit || 'pcs', 
-                                reorder_level: item.reorder_level ?? 5, 
+                              setItemForm({
+                                name: item.name,
+                                category: item.section ? (item.section.toLowerCase().includes('equip') ? 'Equipment' : 'Product') : (item.category || 'Product'),
+                                quantity: item.quantity,
+                                unit: item.unit || 'pcs',
+                                reorder_level: item.reorder_level ?? 5,
                                 notes: item.notes || '',
                                 is_folder: !!item.is_folder,
                                 parent_id: item.parent_id || null,
                                 classification: item.classification || '',
-                                unit_price: item.unit_price != null ? item.unit_price : ''
+                                unit_price: item.unit_price != null ? item.unit_price : '', kg_on_hand: item.kg_on_hand ?? ''
                               });
                               setStaffMemberName(getDefaultStaffMemberName());
                               setItemModal({ open: true, mode: 'edit', data: item });
@@ -540,20 +545,20 @@ export default function Spa() {
             <form onSubmit={handleMaintSubmit} className="space-y-6">
               <div className="space-y-1.5">
                 <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Target Item(s)</label>
-                <input 
-                  type="text" 
-                  className="input-field h-11 text-xs px-4 bg-gray-50 border-gray-100" 
-                  placeholder="Search items..." 
-                  value={maintSearch} 
-                  onChange={e => setMaintSearch(e.target.value)} 
+                <input
+                  type="text"
+                  className="input-field h-11 text-xs px-4 bg-gray-50 border-gray-100"
+                  placeholder="Search items..."
+                  value={maintSearch}
+                  onChange={e => setMaintSearch(e.target.value)}
                 />
                 <div className="max-h-48 overflow-y-auto border border-[#E5E7EB] rounded-2xl p-4 space-y-2 mt-2 bg-gray-50/50">
                   {maintFilteredItems.map(i => {
                     const isChecked = selectedMaintItemIds.has(i.id);
                     return (
                       <label key={i.id} className="flex items-center gap-3 cursor-pointer p-1.5 rounded-xl hover:bg-white transition-colors select-none">
-                        <input 
-                          type="checkbox" 
+                        <input
+                          type="checkbox"
                           className="w-4 h-4 rounded border-gray-300 text-[#A0604E] focus:ring-[#A0604E] transition-all"
                           checked={isChecked}
                           onChange={() => {
@@ -577,9 +582,9 @@ export default function Spa() {
                 {selectedMaintItemIds.size > 0 && (
                   <div className="flex justify-between items-center text-[9px] font-black text-[#A0604E] uppercase tracking-widest mt-2 px-1">
                     <span>{selectedMaintItemIds.size} item(s) selected</span>
-                    <button 
-                      type="button" 
-                      onClick={() => setSelectedMaintItemIds(new Set())} 
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMaintItemIds(new Set())}
                       className="hover:underline text-xs"
                     >
                       Clear Selection
@@ -647,11 +652,11 @@ export default function Spa() {
                         <td className="text-right px-6 py-4">
                           {m.status === 'pending' && (
                             <div className="flex justify-end gap-3 items-center">
-                              <button onClick={() => { 
-                                setResolveModal({ open: true, data: m }); 
-                                setResolutionNotes(''); 
-                                setTechnicianName(''); 
-                                setResolvedAt(new Date().toISOString().split('T')[0]); 
+                              <button onClick={() => {
+                                setResolveModal({ open: true, data: m });
+                                setResolutionNotes('');
+                                setTechnicianName('');
+                                setResolvedAt(new Date().toISOString().split('T')[0]);
                               }} className="text-[10px] font-black text-[#A0604E] uppercase tracking-widest hover:underline whitespace-nowrap">
                                 Mark Resolved
                               </button>
@@ -674,7 +679,7 @@ export default function Spa() {
         </div>
       )}
 
-      
+
       {/* MODALS */}
       <Modal isOpen={stockModal.open} onClose={() => { setStockModal({ open: false, type: 'restock', data: null }); setCustomDateEnabled(false); setRestockUnitPrice(''); }} title={`${stockModal.type === 'restock' ? 'Restock' : 'Withdraw'} - ${stockModal.data?.name}`}>
         <form onSubmit={handleStockUpdate} className="space-y-6 py-4">
@@ -682,7 +687,7 @@ export default function Spa() {
             <span className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest block mb-2">Current Balance</span>
             <div className="text-4xl font-black text-[#1A1A1A] tracking-tighter">{stockModal.data?.quantity} <span className="text-lg opacity-40">{stockModal.data?.unit || 'pcs'}</span></div>
           </div>
-          
+
           <div className="space-y-4">
             <div className="space-y-1.5">
               <label className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest ml-1">Transaction Quantity</label>
@@ -714,7 +719,7 @@ export default function Spa() {
                   <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider">Edit Date</span>
                 </label>
               </div>
-              
+
               {customDateEnabled ? (
                 <div className="relative animate-in fade-in zoom-in-95 duration-150">
                   <input type="date" className="input-field h-14 pl-12" value={stockDate} onChange={e => setStockDate(e.target.value)} max={new Date().toISOString().split('T')[0]} required />
@@ -740,6 +745,7 @@ export default function Spa() {
       <Modal isOpen={itemModal.open} onClose={() => setItemModal({ ...itemModal, open: false })} title={itemModal.mode === 'add' ? 'Register Item / Folder' : 'Modify Item'}>
         <form onSubmit={handleSaveItem} className="space-y-6">
           <InventoryBehaviorFields value={inventoryBehavior} onChange={setInventoryBehavior} reorderLevel={itemForm.reorder_level} onReorderLevelChange={value => setItemForm(prev => ({ ...prev, reorder_level: value }))} disabled={itemForm.is_folder} />
+          {!itemForm.is_folder && <InformationalKgField value={itemForm.kg_on_hand} onChange={e => setItemForm(prev => ({ ...prev, kg_on_hand: e.target.value }))} />}
           <div className="grid grid-cols-2 gap-6">
             <div className="space-y-1.5 col-span-2">
               <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Item Name</label>
@@ -747,13 +753,13 @@ export default function Spa() {
             </div>
 
             <div className="space-y-1.5 col-span-2 flex items-center gap-3 bg-gray-50 p-4 rounded-2xl border border-gray-100/80">
-              <input 
-                type="checkbox" 
+              <input
+                type="checkbox"
                 id="is_folder"
                 className="w-5 h-5 rounded border-gray-300 text-[#A0604E] focus:ring-[#A0604E] transition-all cursor-pointer"
                 checked={itemForm.is_folder}
                 onChange={e => setItemForm({
-                  ...itemForm, 
+                  ...itemForm,
                   is_folder: e.target.checked,
                   parent_id: e.target.checked ? null : itemForm.parent_id
                 })}
@@ -767,9 +773,9 @@ export default function Spa() {
               <>
                 <div className="space-y-1.5 col-span-2">
                   <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Parent Folder (Optional)</label>
-                  <select 
-                    className="input-field" 
-                    value={itemForm.parent_id || ''} 
+                  <select
+                    className="input-field"
+                    value={itemForm.parent_id || ''}
                     onChange={e => setItemForm({...itemForm, parent_id: e.target.value ? parseInt(e.target.value) : null})}
                   >
                     <option value="">No parent folder...</option>
@@ -828,34 +834,34 @@ export default function Spa() {
           </div>
           <div className="space-y-1.5">
             <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Serviced By (Technician / Company)</label>
-            <input 
-              type="text" 
-              className="input-field h-12" 
-              value={technicianName} 
-              onChange={e => setTechnicianName(e.target.value)} 
-              required 
-              placeholder="e.g. John Doe, Technical Services Ltd." 
+            <input
+              type="text"
+              className="input-field h-12"
+              value={technicianName}
+              onChange={e => setTechnicianName(e.target.value)}
+              required
+              placeholder="e.g. John Doe, Technical Services Ltd."
             />
           </div>
           <div className="space-y-1.5">
             <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Resolution Date</label>
-            <input 
-              type="date" 
-              className="input-field h-12" 
-              value={resolvedAt} 
-              onChange={e => setResolvedAt(e.target.value)} 
-              required 
-              max={new Date().toISOString().split('T')[0]} 
+            <input
+              type="date"
+              className="input-field h-12"
+              value={resolvedAt}
+              onChange={e => setResolvedAt(e.target.value)}
+              required
+              max={new Date().toISOString().split('T')[0]}
             />
           </div>
           <div className="space-y-1.5">
             <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Resolution Summary / Notes</label>
-            <textarea 
-              className="input-field min-h-[100px] py-4" 
-              value={resolutionNotes} 
-              onChange={e => setResolutionNotes(e.target.value)} 
-              required 
-              placeholder="Describe what was done to fix this issue (e.g. replaced parts, tightened screws, refilled fluids)..." 
+            <textarea
+              className="input-field min-h-[100px] py-4"
+              value={resolutionNotes}
+              onChange={e => setResolutionNotes(e.target.value)}
+              required
+              placeholder="Describe what was done to fix this issue (e.g. replaced parts, tightened screws, refilled fluids)..."
               autoFocus
             />
           </div>

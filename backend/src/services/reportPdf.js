@@ -1,6 +1,6 @@
 const PDFDocument = require('pdfkit');
 
-function generateActivityPDFBuffer(rows, range, generatedAt, requester, period) {
+function generateActivityPDFBuffer(rows, range, generatedAt, requester, period, department = null) {
   const clean = value => String(value ?? '—').replace(/[^\x20-\x7E]/g, '').trim() || '—';
   const formatDate = value => {
     const date = value instanceof Date ? value : new Date(value);
@@ -26,12 +26,12 @@ function generateActivityPDFBuffer(rows, range, generatedAt, requester, period) 
           .text('SWISS SIDE TRAINING CAMP', left, first ? 58 : 53, { width: 300 });
         if (!first) {
           doc.fillColor(colors.muted).font('Helvetica').fontSize(8)
-            .text('INVENTORY ACTIVITY STATEMENT', 345, 55, { width: 210, align: 'right' });
+          .text(department ? `${department.toUpperCase()} REPORT` : 'INVENTORY ACTIVITY STATEMENT', 345, 55, { width: 210, align: 'right' });
           doc.moveTo(left, 75).lineTo(left + width, 75).strokeColor(colors.line).stroke();
         }
       }
       pageHeader(true);
-      doc.fillColor(colors.brand).font('Helvetica-Bold').fontSize(9).text('INVENTORY ACTIVITY STATEMENT', left, 81);
+      doc.fillColor(colors.brand).font('Helvetica-Bold').fontSize(9).text(department ? `${department.toUpperCase()} REPORT` : 'INVENTORY ACTIVITY STATEMENT', left, 81);
       doc.fillColor(colors.ink).font('Helvetica-Bold').fontSize(21).text(periodLabel(period), left, 101);
       doc.fillColor(colors.muted).font('Helvetica').fontSize(10).text(`${range.from} to ${range.to}`, left, 130);
 

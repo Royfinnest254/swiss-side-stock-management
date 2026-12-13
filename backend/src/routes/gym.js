@@ -27,8 +27,8 @@ router.post('/inventory', async (req, res) => {
   if (!name) return res.status(400).json({ error: 'Item name required.' });
   try {
     const [result] = await pool.query(
-      'INSERT INTO gym_inventory (name, quantity, opened_quantity_remaining, unit, reorder_level, status, notes, is_folder, parent_id, classification, unit_price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [name, stockQuantity, openedQuantity, unit || 'pcs', reorder_level || 0, status || 'ok', notes || null, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null]
+      'INSERT INTO gym_inventory (name, quantity, opened_quantity_remaining, unit, reorder_level, status, notes, is_folder, parent_id, classification, unit_price, kg_on_hand) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [name, stockQuantity, openedQuantity, unit || 'pcs', reorder_level || 0, status || 'ok', notes || null, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null, quantityPayload.kg_on_hand]
     );
     if (stockQuantity > 0) {
       await pool.query(
@@ -52,8 +52,8 @@ router.put('/inventory/:id', async (req, res) => {
   const openedQuantity = quantityPayload.opened_quantity_remaining;
   try {
     await pool.query(
-      'UPDATE gym_inventory SET name = ?, quantity = ?, opened_quantity_remaining = ?, unit = ?, reorder_level = ?, status = ?, notes = ?, is_folder = ?, parent_id = ?, classification = ?, unit_price = ? WHERE id = ?',
-      [name, stockQuantity, openedQuantity, unit || 'pcs', reorder_level || 0, status || 'ok', notes || null, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null, req.params.id]
+      'UPDATE gym_inventory SET name = ?, quantity = ?, opened_quantity_remaining = ?, unit = ?, reorder_level = ?, status = ?, notes = ?, is_folder = ?, parent_id = ?, classification = ?, unit_price = ?, kg_on_hand = ? WHERE id = ?',
+      [name, stockQuantity, openedQuantity, unit || 'pcs', reorder_level || 0, status || 'ok', notes || null, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null, quantityPayload.kg_on_hand, req.params.id]
     );
     await pool.query(
       'INSERT INTO gym_transactions (item_id, action, quantity, unit, reason, transaction_date, action_by, staff_member_name) VALUES (?, "edited", ?, ?, "Stock balance updated", CURDATE(), ?, ?)',

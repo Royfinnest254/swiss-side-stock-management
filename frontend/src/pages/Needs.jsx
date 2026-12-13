@@ -50,7 +50,18 @@ export default function Needs() {
   const [reorderLoading, setReorderLoading] = useState(false);
   const [reorderRefreshing, setReorderRefreshing] = useState(false);
   const [reorderCandidates, setReorderCandidates] = useState([]);
+  const [reorderDrafts, setReorderDrafts] = useState([]);
   const [reorderList, setReorderList] = useState(null);
+  const [reorderDraftOpen, setReorderDraftOpen] = useState(false);
+  const [reorderDraftName, setReorderDraftName] = useState('');
+  const [reorderLibrarySearch, setReorderLibrarySearch] = useState('');
+  const [reorderSearch, setReorderSearch] = useState('');
+  const [showExcludedReorderLines, setShowExcludedReorderLines] = useState(false);
+  const [inventoryPickerOpen, setInventoryPickerOpen] = useState(false);
+  const [inventoryPickerSearch, setInventoryPickerSearch] = useState('');
+  const [inventoryPickerResults, setInventoryPickerResults] = useState([]);
+  const [inventoryPickerSelection, setInventoryPickerSelection] = useState(new Set());
+  const [inventoryPickerLoading, setInventoryPickerLoading] = useState(false);
   const [reorderDepartment, setReorderDepartment] = useState('all');
   const [reorderAddForm, setReorderAddForm] = useState({ name: '', department: 'General', quantity: 1, unit: 'pcs', price_per_unit: 0, notes: '' });
   const [selectedList, setSelectedList] = useState(null);
@@ -76,7 +87,16 @@ export default function Needs() {
   const [editItemForm, setEditItemForm] = useState({ name: '', department: 'General', quantity: 1, unit: 'pcs', price_per_unit: 0, notes: '' });
 
   const reorderDepartments = [...new Set([...(reorderList?.items || []).map(item => item.department), ...reorderCandidates.map(item => item.department)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const visibleReorderItems = (reorderList?.items || []).filter(item => reorderDepartment === 'all' || item.department === reorderDepartment);
+  const visibleReorderItems = (reorderList?.items || []).filter(item => {
+    if (!showExcludedReorderLines && Number(item.is_included) === 0) return false;
+    if (reorderDepartment !== 'all' && item.department !== reorderDepartment) return false;
+    const term = reorderSearch.trim().toLocaleLowerCase();
+    return !term || [item.name, item.department, item.unit, item.notes].some(value => String(value || '').toLocaleLowerCase().includes(term));
+  });
+  const visibleReorderDrafts = reorderDrafts.filter(draft => {
+    const term = reorderLibrarySearch.trim().toLocaleLowerCase();
+    return !term || String(draft.name || '').toLocaleLowerCase().includes(term);
+  });
 
   useEffect(() => {
     fetchData();
@@ -112,22 +132,69 @@ export default function Needs() {
   const fetchReorderDraft = async () => {
     setReorderLoading(true);
     try {
-      const data = await api.get('/reports/reorder-draft');
-      setReorderList(data.list || null);
-      setSelectedList(data.list || null);
-      setReorderCandidates(data.candidates || []);
-    } catch (err) { toast.error('Failed to load generated reorder draft'); }
+      const data = await api.get('/reports/reorder-drafts');
+      setReorderDrafts(data.results || []);
+      setReorderDraftOpen(false);
+      setReorderList(null);
+      setSelectedList(null);
+    } catch (err) { toast.error('Failed to load saved reorder drafts'); }
     finally { setReorderLoading(false); }
   };
 
+  const openReorderDraft = async (draft) => {
+    setReorderLoading(true);
+    try {
+      const data = await api.get(`/reports/reorder-drafts/${draft.id}`);
+      setReorderList(data.list || null);
+      setSelectedList(data.list || null);
+      setReorderCandidates(data.candidates || []);
+      setReorderDraftOpen(true);
+      setReorderDepartment('all');
+      setReorderSearch('');
+      setShowExcludedReorderLines(false);
+    } catch (err) { toast.error(err.response?.data?.error || 'Could not open this reorder draft'); }
+    finally { setReorderLoading(false); }
+  };
+
+  const createReorderDraft = async (e) => {
+    e.preventDefault();
+    const name = reorderDraftName.trim();
+    if (!name) return toast.error('Give this draft a name first.');
+    setSubmitting(true);
+    try {
+      const draft = await api.post('/reports/reorder-drafts', { name });
+      setReorderDraftName('');
+      await fetchReorderDraft();
+      await openReorderDraft(draft);
+      toast.success('Reorder draft created');
+    } catch (err) { toast.error(err.response?.data?.error || 'Could not create reorder draft'); }
+    finally { setSubmitting(false); }
+  };
+
+  const saveReorderDraftName = async () => {
+    if (!reorderList?.id || !String(reorderList.name || '').trim()) return toast.error('Draft name is required.');
+    try {
+      const name = reorderList.name.trim();
+      await api.put(`/reports/shopping-lists/${reorderList.id}`, { name });
+      setReorderList(prev => ({ ...prev, name }));
+      setReorderDrafts(prev => prev.map(draft => draft.id === reorderList.id ? { ...draft, name } : draft));
+      toast.success('Draft name saved');
+    } catch (err) { toast.error(err.response?.data?.error || 'Could not save the draft name'); }
+  };
+
   const refreshReorderDraft = async () => {
+    if (!reorderList?.id) return toast.error('Open a saved draft before refreshing inventory.');
     setReorderRefreshing(true);
     try {
-      const data = await api.post('/reports/reorder-draft/refresh', {});
+      const data = await api.post(`/reports/reorder-drafts/${reorderList.id}/refresh`, {});
       setReorderList(data.list || null);
+      setSelectedList(data.list || null);
       setReorderCandidates(data.candidates || []);
-      if (data.list) setSelectedList(data.list);
-      toast.success('Reorder draft synchronized with current stock');
+      await fetchReorderDraft();
+      setReorderDraftOpen(true);
+      setReorderList(data.list || null);
+      setSelectedList(data.list || null);
+      toast.success(`${data.added || 0} new low-stock suggestion${data.added === 1 ? '' : 's'} added; your manual edits and exclusions are kept.`);
     } catch (err) { toast.error(err.response?.data?.error || 'Could not synchronize reorder draft'); }
     finally { setReorderRefreshing(false); }
   };
@@ -135,18 +202,50 @@ export default function Needs() {
   const addReorderLine = async (e) => {
     e.preventDefault();
     try {
-      let list = reorderList;
-      if (!list) {
-        const data = await api.post('/reports/reorder-draft/refresh', {});
-        list = data.list;
-        setReorderList(list);
-      }
-      await api.post(`/reports/shopping-lists/${list.id}/items`, { ...reorderAddForm, suggested_quantity: reorderAddForm.quantity });
+      if (!reorderList?.id) return toast.error('Open a saved draft before adding an item.');
+      await api.post(`/reports/shopping-lists/${reorderList.id}/items`, { ...reorderAddForm, suggested_quantity: reorderAddForm.quantity });
       setReorderAddForm({ name: '', department: 'General', quantity: 1, unit: 'pcs', price_per_unit: 0, notes: '' });
-      const refreshed = await api.get('/reports/shopping-lists/' + list.id);
-      setReorderList(refreshed);
+      const refreshed = await api.get(`/reports/reorder-drafts/${reorderList.id}`);
+      setReorderList(refreshed.list || null);
       toast.success('Item added to reorder draft');
-    } catch (err) { toast.error('Could not add item to reorder draft'); }
+    } catch (err) { toast.error(err.response?.data?.error || 'Could not add item to reorder draft'); }
+  };
+
+  const searchInventoryPicker = async (query) => {
+    const term = query ?? inventoryPickerSearch;
+    setInventoryPickerSearch(term);
+    setInventoryPickerLoading(true);
+    try {
+      const params = new URLSearchParams({ search: term });
+      const data = await api.get(`/reports/reorder-drafts/inventory-picker?${params}`);
+      setInventoryPickerResults(data.results || []);
+    } catch (err) { toast.error(err.response?.data?.error || 'Could not search inventory'); }
+    finally { setInventoryPickerLoading(false); }
+  };
+
+  const addSelectedInventoryItems = async () => {
+    if (!reorderList?.id || !inventoryPickerSelection.size) return;
+    setSubmitting(true);
+    try {
+      const selected = inventoryPickerResults.filter(item => inventoryPickerSelection.has(`${item.source_table}:${item.id}`));
+      for (const item of selected) {
+        await api.post(`/reports/shopping-lists/${reorderList.id}/items`, {
+          source_table: item.source_table,
+          inventory_item_id: item.id,
+          suggested_quantity: 1,
+          price_per_unit: item.unit_price ?? 0,
+          notes: item.reorder_level > 0 && Number(item.quantity) < Number(item.reorder_level)
+            ? `Below minimum (${item.reorder_level} ${item.unit || ''}); manually added to this draft.`
+            : 'Manually selected from inventory.'
+        });
+      }
+      const refreshed = await api.get(`/reports/reorder-drafts/${reorderList.id}`);
+      setReorderList(refreshed.list || null);
+      setInventoryPickerSelection(new Set());
+      setInventoryPickerOpen(false);
+      toast.success(`${selected.length} inventory item${selected.length === 1 ? '' : 's'} added to draft`);
+    } catch (err) { toast.error(err.response?.data?.error || 'Could not add selected inventory items'); }
+    finally { setSubmitting(false); }
   };
 
   // Open Details of a Single Shopping List
@@ -275,15 +374,16 @@ export default function Needs() {
   };
 
   const handleDownloadReorderPDF = async () => {
-    if (!reorderList?.items?.some(item => !item.purchased)) return;
+    if (!reorderList?.items?.some(item => Number(item.is_included) !== 0 && !item.purchased)) return;
     const toastId = toast.loading('Preparing reorder draft PDF...');
     try {
-      const response = await api.get('/reports/reorder-draft/pdf', { responseType: 'blob' });
+      const response = await api.get(`/reports/reorder-drafts/${reorderList.id}/pdf`, { responseType: 'blob' });
       const blob = response instanceof Blob ? response : new Blob([response.data || response], { type: 'application/pdf' });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `Swiss_Side_Reorder_Draft_${new Date().toISOString().slice(0, 10)}.pdf`;
+      const safeName = String(reorderList.name || 'Draft').replace(/[^a-z0-9-_]+/gi, '_');
+      link.download = `Swiss_Side_Reorder_${safeName}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -296,7 +396,7 @@ export default function Needs() {
   };
 
   const handleShareReorderWhatsApp = () => {
-    const items = (reorderList?.items || []).filter(item => !item.purchased);
+    const items = (reorderList?.items || []).filter(item => Number(item.is_included) !== 0 && !item.purchased);
     if (!items.length) return toast.error('There are no unpurchased items to share.');
 
     const grouped = items.reduce((groups, item) => {
@@ -307,6 +407,7 @@ export default function Needs() {
     }, {});
     const lines = [
       'SWISS SIDE — REORDER SHOPPING LIST',
+      reorderList.name,
       `Prepared ${new Date().toLocaleDateString()}`,
       '',
       ...Object.keys(grouped).sort((a, b) => a.localeCompare(b)).flatMap(department => [
@@ -320,6 +421,30 @@ export default function Needs() {
       ]),
     ];
     window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n').trim())}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const setReorderLineIncluded = async (item, included) => {
+    try {
+      await api.put(`/reports/shopping-lists/${reorderList.id}/items/${item.id}`, { is_included: included });
+      setReorderList(prev => ({ ...prev, items: prev.items.map(line => line.id === item.id ? { ...line, is_included: included ? 1 : 0 } : line) }));
+      toast.success(included ? 'Line included in draft' : 'Line removed from this draft');
+    } catch (err) { toast.error(err.response?.data?.error || 'Could not update draft selection'); }
+  };
+
+  const setAllVisibleReorderIncluded = async (included) => {
+    const lines = visibleReorderItems.filter(item => !item.purchased && (Number(item.is_included) !== 0) !== included);
+    if (!lines.length) return;
+    try {
+      await Promise.all(lines.map(item => api.put(`/reports/shopping-lists/${reorderList.id}/items/${item.id}`, { is_included: included })));
+      setReorderList(prev => ({ ...prev, items: prev.items.map(item => lines.some(line => line.id === item.id) ? { ...item, is_included: included ? 1 : 0 } : item) }));
+      toast.success(`${lines.length} draft line${lines.length === 1 ? '' : 's'} ${included ? 'included' : 'removed'}`);
+    } catch (err) { toast.error(err.response?.data?.error || 'Could not update the selected draft lines'); }
+  };
+
+  const openInventoryPicker = () => {
+    setInventoryPickerSelection(new Set());
+    setInventoryPickerOpen(true);
+    searchInventoryPicker('');
   };
 
   // Delete Item from Single List
@@ -888,18 +1013,52 @@ export default function Needs() {
       {/* ======================= GENERATED LOW-STOCK REORDER DRAFT ======================= */}
       {activeTab === 'reorder-draft' && (
         <div className="space-y-8 animate-in fade-in duration-300 print-area">
+          {!reorderDraftOpen ? (
+            <div className="space-y-6">
+              <form onSubmit={createReorderDraft} className="system-card flex flex-col gap-4 p-5 sm:flex-row sm:items-end sm:justify-between">
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-lg font-black text-[#1A1A1A]">Saved reorder drafts</h2>
+                  <p className="mt-1 text-sm text-slate-600">Each draft is saved separately. Refreshing one draft won’t replace another.</p>
+                  <label className="mt-4 block text-xs font-bold text-slate-500" htmlFor="new-reorder-draft-name">New draft name</label>
+                  <input id="new-reorder-draft-name" className="input-field mt-1" maxLength={255} required placeholder="e.g. Kitchen weekly order" value={reorderDraftName} onChange={event => setReorderDraftName(event.target.value)} />
+                </div>
+                <button type="submit" disabled={submitting} className="btn-primary h-11 shrink-0"><Plus size={16} /> Create draft</button>
+              </form>
+              <div className="flex items-center gap-3 rounded-2xl border border-[#F3F4F6] bg-white px-4 shadow-sm">
+                <Search className="shrink-0 text-slate-400" size={18} />
+                <input className="h-12 w-full border-0 bg-transparent text-sm focus:ring-0" aria-label="Search saved reorder drafts" placeholder="Search draft names" value={reorderLibrarySearch} onChange={event => setReorderLibrarySearch(event.target.value)} />
+              </div>
+              {reorderLoading ? <div className="py-16 flex justify-center"><Loader2 className="animate-spin text-[#A0604E]" size={30} /></div> : (
+                <div className="system-card divide-y divide-slate-100 p-0">
+                  {visibleReorderDrafts.map(draft => (
+                    <button key={draft.id} type="button" onClick={() => openReorderDraft(draft)} className="flex w-full flex-col gap-3 p-5 text-left transition-colors hover:bg-slate-50 sm:flex-row sm:items-center sm:justify-between">
+                      <span className="min-w-0"><span className="block truncate font-bold text-[#1A1A1A]">{draft.name}</span><span className="mt-1 block text-xs text-slate-500">{Number(draft.line_count || 0)} lines · Updated {draft.last_synced_at ? new Date(draft.last_synced_at).toLocaleString() : new Date(draft.created_at).toLocaleDateString()}</span></span>
+                      <span className="flex items-center justify-between gap-4 sm:justify-end"><span className="text-sm font-bold tabular-nums text-slate-700">KES {Number(draft.estimated_total || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span><span className="rounded-full bg-amber-50 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-amber-700">{draft.status}</span><ArrowRight size={16} className="text-slate-400" /></span>
+                    </button>
+                  ))}
+                  {visibleReorderDrafts.length === 0 && <p className="p-8 text-center text-sm text-slate-500">{reorderDrafts.length ? 'No draft names match your search.' : 'No saved reorder drafts yet. Create one above to get started.'}</p>}
+                </div>
+              )}
+            </div>
+          ) : (
+          <>
           <div className="rounded-[28px] border border-[#E8DED9] bg-[#FFFCFA] p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-5">
             <div>
               <span className="text-[10px] font-black uppercase tracking-[0.25em] text-[#A0604E]">Separate from manual shopping lists</span>
-              <h2 className="mt-2 text-xl font-black text-[#1A1A1A]">Generated Reorder Draft</h2>
-              <p className="mt-2 max-w-2xl text-sm text-slate-600">Only active stock items with automatic reorder enabled appear here. Suggestions restore stock to each item’s target. Sync preserves your edited quantities.</p>
+              <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+                <button type="button" onClick={() => fetchReorderDraft()} className="inline-flex items-center gap-1 self-start text-xs font-bold text-[#A0604E]"><ArrowLeft size={15} /> All drafts</button>
+                <input aria-label="Draft name" className="input-field max-w-xl font-bold" maxLength={255} value={reorderList?.name || ''} onChange={event => setReorderList(prev => ({ ...prev, name: event.target.value }))} />
+                <button type="button" onClick={saveReorderDraftName} className="btn-secondary h-10 shrink-0">Save name</button>
+              </div>
+              <p className="mt-2 max-w-2xl text-sm text-slate-600">Review system suggestions, add registered items from any department, or add a one-time custom line. Refresh affects only this draft and preserves your edits and exclusions.</p>
               {reorderList?.last_synced_at && <p className="mt-2 text-xs text-slate-400">Last synced {new Date(reorderList.last_synced_at).toLocaleString()}</p>}
             </div>
             <div className="flex flex-wrap gap-2 shrink-0">
-              <button onClick={handleShareReorderWhatsApp} disabled={!reorderList?.items?.some(item => !item.purchased)} className="h-12 px-5 rounded-xl bg-[#25D366] text-white text-[10px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-[#1DB954] transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+              <button onClick={openInventoryPicker} className="btn-secondary h-12 px-5"><Package size={15} /> Add inventory</button>
+              <button onClick={handleShareReorderWhatsApp} disabled={!reorderList?.items?.some(item => Number(item.is_included) !== 0 && !item.purchased)} className="h-12 px-5 rounded-xl bg-[#25D366] text-white text-[10px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-[#1DB954] transition-all disabled:opacity-50 disabled:cursor-not-allowed">
                 <Share2 size={15} /> Share to WhatsApp
               </button>
-              <button onClick={handleDownloadReorderPDF} disabled={!reorderList?.items?.some(item => !item.purchased)} className="h-12 px-5 rounded-xl bg-white text-[#1A1A1A] border border-[#E5E7EB] text-[10px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-[#F9FAFB] transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+              <button onClick={handleDownloadReorderPDF} disabled={!reorderList?.items?.some(item => Number(item.is_included) !== 0 && !item.purchased)} className="h-12 px-5 rounded-xl bg-white text-[#1A1A1A] border border-[#E5E7EB] text-[10px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-[#F9FAFB] transition-all disabled:opacity-50 disabled:cursor-not-allowed">
                 <FileText size={15} /> Download PDF
               </button>
               <button onClick={refreshReorderDraft} disabled={reorderRefreshing} className="btn-primary h-12 px-5 shadow-premium disabled:opacity-60">
@@ -912,43 +1071,56 @@ export default function Needs() {
             <>
               {reorderCandidates.length === 0 && <div className="system-card p-6 text-sm text-slate-600">No eligible items are currently below their reorder minimum. Items must be marked as stocked and have automatic reorder enabled with a minimum and target.</div>}
               <div className="system-card p-0 overflow-hidden shadow-sm">
-                <div className="p-5 border-b border-gray-100 flex justify-between items-center">
-                  <h3 className="text-sm font-black uppercase tracking-widest">Editable Draft Items</h3>
-                  <div className="flex items-center gap-3">
-                    <label className="sr-only" htmlFor="reorder-department-filter">Filter reorder draft by department</label>
-                    <select id="reorder-department-filter" value={reorderDepartment} onChange={event => setReorderDepartment(event.target.value)} className="input-field h-10 min-w-[160px] py-1 text-xs">
-                      <option value="all">All departments</option>
-                      {reorderDepartments.map(department => <option key={department} value={department}>{department}</option>)}
-                    </select>
-                    <span className="text-xs font-bold text-slate-400">{visibleReorderItems.length}{reorderDepartment !== 'all' ? ` / ${reorderList?.items?.length || 0}` : ''} lines</span>
-                  </div>
-                </div>
+                 <div className="space-y-4 border-b border-gray-100 p-5">
+                   <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+                     <h3 className="text-sm font-black uppercase tracking-widest">Review draft items</h3>
+                     <div className="flex flex-wrap items-center gap-2">
+                       <label className="sr-only" htmlFor="reorder-department-filter">Filter reorder draft by department</label>
+                       <select id="reorder-department-filter" value={reorderDepartment} onChange={event => setReorderDepartment(event.target.value)} className="input-field h-10 min-w-[160px] py-1 text-xs">
+                         <option value="all">All departments</option>
+                         {reorderDepartments.map(department => <option key={department} value={department}>{department}</option>)}
+                       </select>
+                       <button type="button" onClick={() => setAllVisibleReorderIncluded(true)} className="btn-secondary h-10 px-3 text-xs">Include visible</button>
+                       <button type="button" onClick={() => setAllVisibleReorderIncluded(false)} className="btn-secondary h-10 px-3 text-xs">Remove visible</button>
+                       <label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><input type="checkbox" checked={showExcludedReorderLines} onChange={event => setShowExcludedReorderLines(event.target.checked)} /> Show removed</label>
+                     </div>
+                   </div>
+                   <div className="flex items-center gap-3 rounded-xl border border-slate-200 px-3">
+                     <Search className="shrink-0 text-slate-400" size={17} />
+                     <input className="h-10 w-full border-0 bg-transparent text-sm focus:ring-0" aria-label="Search items in this draft" placeholder="Search this draft by item, department, unit, or note" value={reorderSearch} onChange={event => setReorderSearch(event.target.value)} />
+                     <span className="shrink-0 text-xs font-bold text-slate-500">{visibleReorderItems.length} lines</span>
+                   </div>
+                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left"><thead><tr><th className="px-5 py-3">Item</th><th className="px-5 py-3">Department</th><th className="px-5 py-3">Quantity</th><th className="px-5 py-3">Unit</th><th className="px-5 py-3">Reason / Notes</th><th className="px-5 py-3 text-right">Actions</th></tr></thead>
                     <tbody className="divide-y divide-gray-100">
-                      {visibleReorderItems.map(item => <tr key={item.id}>
-                        <td className="px-5 py-4 font-bold">{item.name}{item.is_manual ? <span className="ml-2 text-[9px] text-slate-400 uppercase">Manual</span> : null}</td>
+                       {visibleReorderItems.map(item => <tr key={item.id} className={Number(item.is_included) === 0 ? 'opacity-55' : ''}>
+                         <td className="px-5 py-4 font-bold"><label className="flex items-center gap-3"><input aria-label={`${Number(item.is_included) === 0 ? 'Include' : 'Remove'} ${item.name}`} type="checkbox" checked={Number(item.is_included) !== 0} disabled={!!item.purchased} onChange={event => setReorderLineIncluded(item, event.target.checked)} /><span>{item.name}{item.is_manual ? <span className="ml-2 text-[9px] text-slate-400 uppercase">Manual</span> : null}</span></label></td>
                         <td className="px-5 py-4 text-xs uppercase text-slate-500">{item.department}</td>
                         <td className="px-5 py-4">{item.suggested_quantity}</td><td className="px-5 py-4">{item.unit}</td>
                         <td className="px-5 py-4 text-xs text-slate-500">{item.notes || 'Added manually'}</td>
                         <td className="px-5 py-4"><div className="flex justify-end gap-2">
-                          {!item.purchased && <><button onClick={() => triggerEditItem(item)} title="Edit line" className="h-8 w-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center"><Edit size={14} /></button><button onClick={() => setDeleteItemModal({ open: true, data: item })} title="Remove line" className="h-8 w-8 rounded-lg bg-red-50 text-red-600 flex items-center justify-center"><Trash2 size={14} /></button><button onClick={() => setPurchaseModal({ open: true, listId: reorderList.id, item })} title="Record purchase and restock" className="h-8 px-3 rounded-lg bg-green-50 text-green-700 text-[10px] font-black uppercase">Purchased</button></>}
+                           {!item.purchased && <><button type="button" onClick={() => triggerEditItem(item)} title="Edit line" aria-label={`Edit ${item.name}`} className="h-10 min-w-10 rounded-lg bg-amber-50 px-3 text-amber-700 flex items-center justify-center"><Edit size={14} /><span className="ml-1 text-xs font-semibold">Edit</span></button><button type="button" onClick={() => setReorderLineIncluded(item, false)} title="Remove from draft" aria-label={`Remove ${item.name} from draft`} className="h-10 min-w-10 rounded-lg bg-red-50 px-3 text-red-600 flex items-center justify-center"><Trash2 size={14} /><span className="ml-1 text-xs font-semibold">Remove</span></button>{Number(item.is_included) !== 0 && <button onClick={() => setPurchaseModal({ open: true, listId: reorderList.id, item })} title="Record purchase and restock" className="h-10 px-3 rounded-lg bg-green-50 text-green-700 text-xs font-black uppercase">Received</button>}</>}
                           {item.purchased && <span className="text-[9px] font-black uppercase text-green-700">Restocked</span>}
                         </div></td>
                       </tr>)}
-                      {visibleReorderItems.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-sm text-slate-400">{reorderDepartment !== 'all' ? `No items in ${reorderDepartment}.` : 'Sync inventory to create the draft, or add a manual line below.'}</td></tr>}
+                      {visibleReorderItems.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-sm text-slate-400">{reorderSearch ? 'No draft lines match your search.' : reorderDepartment !== 'all' ? `No items in ${reorderDepartment}.` : 'Refresh low-stock suggestions or add an item from inventory.'}</td></tr>}
                     </tbody>
                   </table>
                 </div>
               </div>
-              <form onSubmit={addReorderLine} className="system-card p-6 grid gap-3 md:grid-cols-6 items-end">
-                <div className="md:col-span-2"><label className="text-[10px] font-black uppercase text-slate-400">Add another item</label><input className="input-field mt-1" required placeholder="Item name" value={reorderAddForm.name} onChange={e => setReorderAddForm({ ...reorderAddForm, name: e.target.value })} /></div>
-                <div><label className="text-[10px] font-black uppercase text-slate-400">Department</label><input className="input-field mt-1" value={reorderAddForm.department} onChange={e => setReorderAddForm({ ...reorderAddForm, department: e.target.value })} /></div>
-                <div><label className="text-[10px] font-black uppercase text-slate-400">Quantity</label><input type="number" step="0.001" min="0.001" className="input-field mt-1" value={reorderAddForm.quantity} onChange={e => setReorderAddForm({ ...reorderAddForm, quantity: e.target.value })} /></div>
-                <div><label className="text-[10px] font-black uppercase text-slate-400">Unit</label><input className="input-field mt-1" value={reorderAddForm.unit} onChange={e => setReorderAddForm({ ...reorderAddForm, unit: e.target.value })} /></div>
-                <button className="btn-primary h-11"><Plus size={15} /> ADD</button>
+              <form onSubmit={addReorderLine} className="system-card p-6 grid gap-3 md:grid-cols-2 xl:grid-cols-6 items-end">
+                <div className="md:col-span-2"><label className="text-xs font-bold text-slate-500">Custom one-time item</label><input className="input-field mt-1" required placeholder="Item or cash note" value={reorderAddForm.name} onChange={e => setReorderAddForm({ ...reorderAddForm, name: e.target.value })} /></div>
+                <div><label className="text-xs font-bold text-slate-500">Department</label><input className="input-field mt-1" value={reorderAddForm.department} onChange={e => setReorderAddForm({ ...reorderAddForm, department: e.target.value })} /></div>
+                <div><label className="text-xs font-bold text-slate-500">Quantity</label><input type="number" step="0.001" min="0.001" className="input-field mt-1" value={reorderAddForm.quantity} onChange={e => setReorderAddForm({ ...reorderAddForm, quantity: e.target.value })} /></div>
+                <div><label className="text-xs font-bold text-slate-500">Unit</label><input className="input-field mt-1" value={reorderAddForm.unit} onChange={e => setReorderAddForm({ ...reorderAddForm, unit: e.target.value })} /></div>
+                <div><label className="text-xs font-bold text-slate-500">Estimated unit price</label><input type="number" step="0.01" min="0" className="input-field mt-1" value={reorderAddForm.price_per_unit} onChange={e => setReorderAddForm({ ...reorderAddForm, price_per_unit: e.target.value })} /></div>
+                <div className="md:col-span-2 xl:col-span-5"><label className="text-xs font-bold text-slate-500">Notes</label><input className="input-field mt-1" value={reorderAddForm.notes} onChange={e => setReorderAddForm({ ...reorderAddForm, notes: e.target.value })} placeholder="Optional details" /></div>
+                <button className="btn-primary h-11"><Plus size={15} /> Add custom line</button>
               </form>
             </>
+          )}
+          </>
           )}
         </div>
       )}
@@ -1675,6 +1847,30 @@ export default function Needs() {
 
       <DeleteConfirmModal isOpen={deleteListModal.open} onClose={() => setDeleteListModal({ open: false, data: null })} onConfirm={handleDeleteList} loading={submitting} title="Remove Procurement List" />
       <DeleteConfirmModal isOpen={deleteItemModal.open} onClose={() => setDeleteItemModal({ open: false, data: null })} onConfirm={handleDeleteItem} loading={submitting} title="Remove Item from List" />
+      <Modal isOpen={inventoryPickerOpen} onClose={() => setInventoryPickerOpen(false)} title="Add registered inventory">
+        <div className="space-y-5">
+          <p className="text-sm text-slate-600">Search active items across departments, select the ones to add, then edit quantities in the draft.</p>
+          <form onSubmit={event => { event.preventDefault(); searchInventoryPicker(); }} className="flex gap-2">
+            <input autoFocus className="input-field min-w-0 flex-1" placeholder="Search inventory by item name or department" value={inventoryPickerSearch} onChange={event => setInventoryPickerSearch(event.target.value)} />
+            <button type="submit" className="btn-primary h-12 px-4"><Search size={16} /> Search</button>
+          </form>
+          <div className="max-h-[45dvh] overflow-y-auto rounded-2xl border border-slate-200 divide-y divide-slate-100">
+            {inventoryPickerLoading ? <div className="flex justify-center p-10"><Loader2 className="animate-spin text-[#A0604E]" /></div> : inventoryPickerResults.map(item => {
+              const key = `${item.source_table}:${item.id}`;
+              return <label key={key} className="flex cursor-pointer items-start gap-3 p-4 hover:bg-slate-50">
+                <input type="checkbox" className="mt-1" checked={inventoryPickerSelection.has(key)} onChange={event => setInventoryPickerSelection(previous => { const next = new Set(previous); event.target.checked ? next.add(key) : next.delete(key); return next; })} />
+                <span className="min-w-0 flex-1"><span className="block font-bold text-slate-800">{item.name}</span><span className="mt-1 block text-xs text-slate-500">{item.department} · Current stock: {item.quantity} {item.unit}{item.group_name ? ` · ${item.group_name}` : ''}</span></span>
+                <span className="shrink-0 text-xs text-slate-500">{item.item_type === 'stocked' ? 'Stocked' : 'Purchase only'}</span>
+              </label>;
+            })}
+            {!inventoryPickerLoading && inventoryPickerResults.length === 0 && <p className="p-8 text-center text-sm text-slate-500">Search to find registered items.</p>}
+          </div>
+          <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
+            <span className="text-xs font-semibold text-slate-500">{inventoryPickerSelection.size} selected</span>
+            <button type="button" onClick={addSelectedInventoryItems} disabled={!inventoryPickerSelection.size || submitting} className="btn-primary h-12 px-5"><Plus size={16} /> Add selected</button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

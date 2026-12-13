@@ -43,8 +43,8 @@ router.post('/items', async (req, res) => {
     }
 
     const [result] = await pool.query(
-      'INSERT INTO spa_items (name, section, quantity, opened_quantity_remaining, unit, reorder_level, condition_status, notes, is_folder, parent_id, classification, unit_price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [name, normalizedSection, finalQty, openedQuantity, unit || null, finalReorder, finalCondition, notes || null, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null]
+      'INSERT INTO spa_items (name, section, quantity, opened_quantity_remaining, unit, reorder_level, condition_status, notes, is_folder, parent_id, classification, unit_price, kg_on_hand) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [name, normalizedSection, finalQty, openedQuantity, unit || null, finalReorder, finalCondition, notes || null, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null, quantityPayload.kg_on_hand]
     );
 
     await pool.query(
@@ -75,8 +75,8 @@ router.put('/items/:id', async (req, res) => {
 
   try {
     await pool.query(
-      'UPDATE spa_items SET name = ?, section = ?, unit = ?, reorder_level = ?, notes = ?, quantity = ?, opened_quantity_remaining = ?, is_folder = ?, parent_id = ?, classification = ?, unit_price = ? WHERE id = ?',
-      [name, normalizedSection, unit || null, reorder_level || 0, notes || null, stockQuantity, openedQuantity, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null, req.params.id]
+      'UPDATE spa_items SET name = ?, section = ?, unit = ?, reorder_level = ?, notes = ?, quantity = ?, opened_quantity_remaining = ?, is_folder = ?, parent_id = ?, classification = ?, unit_price = ?, kg_on_hand = ? WHERE id = ?',
+      [name, normalizedSection, unit || null, reorder_level || 0, notes || null, stockQuantity, openedQuantity, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null, quantityPayload.kg_on_hand, req.params.id]
     );
     await pool.query(
       'INSERT INTO spa_transactions (item_id, action, quantity, unit, reason, transaction_date, action_by, staff_member_name) VALUES (?, "edited", ?, ?, "Stock balance updated", CURDATE(), ?, ?)',
