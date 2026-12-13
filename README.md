@@ -2,7 +2,7 @@
 
 Swiss Side is a web app for staff to track stock and operational needs across departments. Staff can record stock changes, find inventory, prepare shopping lists and view reports. Administrators can manage users and settings.
 
-> New to the project? Start with [the plain-language guide](docs/guide.md). Developers can continue with [architecture](docs/architecture.md), [features and reports](docs/features-and-reports.md), or [local setup](docs/development.md).
+> New to the project? Start with [the plain-language guide](docs/guide.md). The [technical knowledge-base index](docs/README.md) links the deeper project reference and tracks remaining audit work. Developers can continue with [architecture](docs/architecture.md), [features and reports](docs/features-and-reports.md), or [local setup](docs/development.md).
 
 ## What is used
 
@@ -44,4 +44,4 @@ flowchart LR
 - Production deployment is configured in [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). On pushes to `main`, GitHub Actions builds the frontend, copies it into `backend/public`, and deploys the backend folder to cPanel using repository secrets.
 - The database is not created from a checked-in `schema.sql`. The app uses existing MySQL tables and startup migrations in `backend/src/db-migrations.js`; see the setup guide before connecting to any database.
 - Keep real `.env` files and passwords out of GitHub. Use the checked-in examples as templates.
-- There is no repository-level `LICENSE` file yet. A public repository without a license does not automatically grant permission to reuse its code; the owner can add a license if they intend to allow that.
+- There is no repository-level `LICENSE` file yet. A public repository without a license does not automatically grant permission to reuse its code; the owner can add a license if they intend to allow that.\n
