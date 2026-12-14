@@ -3,7 +3,8 @@ import api from '../lib/api';
 import toast from 'react-hot-toast';
 import Modal from '../components/Modal';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
-import { ClipboardList, Plus, Search, Loader2, CheckCircle2, Clock, AlertCircle, ShoppingCart, ArrowRight, Trash2, Package, Wrench, HelpCircle, DollarSign, Eye, EyeOff, Filter, Folder, CheckCircle, Archive, Settings, ArrowLeft, ShoppingBag, ListChecks, Printer, Download, Edit, Calendar, Share2, FileText } from 'lucide-react';
+import { ClipboardList, Plus, Search, Loader2, CheckCircle2, Clock, AlertCircle, ShoppingCart, ArrowRight, Trash2, Package, Wrench, HelpCircle, DollarSign, Eye, EyeOff, Filter, Folder, CheckCircle, Archive, Settings, ArrowLeft, ShoppingBag, ListChecks, Printer, Download, Edit, Calendar, Share2, FileText, FlaskConical } from 'lucide-react';
+import NeedsPlanningDemo from './NeedsPlanningDemo';
 
 export default function Needs() {
   const [activeTab, setActiveTab] = useState('requisitions'); // requisitions, manual shopping, or generated reorder draft
@@ -790,6 +791,10 @@ export default function Needs() {
                 <Plus size={18} /> CREATE NEW LIST
               </button>
             )
+          ) : activeTab === 'planning-demo' ? (
+            <span className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E8DED9] bg-[#FFFCFA] px-4 text-[10px] font-black uppercase tracking-[0.16em] text-[#A0604E]">
+              <FlaskConical size={15} /> Demo preview · sample data
+            </span>
           ) : (
             <button onClick={refreshReorderDraft} disabled={reorderRefreshing} className="btn-primary h-12 px-6 shadow-premium disabled:opacity-60">
               {reorderRefreshing ? <Loader2 size={16} className="animate-spin" /> : <ShoppingCart size={16} />}
@@ -837,7 +842,20 @@ export default function Needs() {
           Reorder Draft
           {activeTab === 'reorder-draft' && <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#A0604E] animate-in slide-in-from-left duration-250" />}
         </button>
+        <button
+          onClick={() => {
+            setActiveTab('planning-demo');
+            setSelectedList(null);
+          }}
+          className={`pb-4 text-xs font-black uppercase tracking-[0.16em] transition-all relative ${activeTab === 'planning-demo' ? 'text-[#A0604E]' : 'text-slate-400 hover:text-slate-600'}`}
+          aria-label="Open stock count and demand planning demo"
+        >
+          <span className="inline-flex items-center gap-2"><FlaskConical size={14} /> Stock &amp; Demand <span className="rounded-full bg-[#F7EEEB] px-2 py-0.5 text-[8px] tracking-wider text-[#A0604E]">DEMO</span></span>
+          {activeTab === 'planning-demo' && <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#A0604E] animate-in slide-in-from-left duration-250" />}
+        </button>
       </div>
+
+      {activeTab === 'planning-demo' && <NeedsPlanningDemo />}
 
       {/* ======================= TAB 1: REQUISITIONS ======================= */}
       {activeTab === 'requisitions' && (
