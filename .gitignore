@@ -24,6 +24,7 @@ frontend/.env.production
 *.sql
 !backend/sql/stock-planning-schema.sql
 !backend/sql/stock-planning-database-check.sql
+!backend/sql/receipt-folder-upgrade.sql
 backend/*.sql
 V14_PRODUCTION_DATABASE.sql
 SWISS_SIDE_FULL_DATABASE_V16.sql
