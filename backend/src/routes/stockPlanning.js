@@ -283,7 +283,10 @@ router.get('/overview', async (req, res) => {
   try {
     const selects = sources.map(({ table, department, category }) => `
       SELECT i.id, '${table}' AS source_table, '${department}' AS department,
-        i.name, COALESCE(i.\`${category}\`, '') AS category, i.quantity, COALESCE(i.unit, 'each') AS unit,
+        CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS name,
+        CONVERT(COALESCE(i.\`${category}\`, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS category,
+        i.quantity,
+        CONVERT(COALESCE(i.unit, 'each') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS unit,
         COALESCE(i.item_type, 'stocked') AS item_type, COALESCE(i.auto_reorder_enabled, 0) AS legacy_enabled,
         COALESCE(i.reorder_level, 0) AS legacy_minimum, COALESCE(i.reorder_target, 0) AS legacy_target,
         COALESCE(i.unit_price, 0) AS legacy_price
@@ -334,7 +337,7 @@ router.get('/overview', async (req, res) => {
     });
     res.json({ items, planning_period: planningPeriod ? { ...planningPeriod, guest_nights: guestNights } : null });
   } catch (err) {
-    console.error('[Stock planning overview]', err.message);
+    console.error('[Stock planning overview]', err.code || 'SQL_ERROR', err.message);
     res.status(503).json({ error: 'Stock planning could not load. Check the database connection and required database objects; the backend log contains the specific SQL error.' });
   }
 });
