@@ -20,7 +20,7 @@ router.post('/ai/receipt-draft', receiptAiLimiter, (req, res, next) => receiptUp
   if (err) return res.status(400).json({ error: err.message || 'Could not read receipt image.' });
   next();
 }), async (req, res) => {
-  if (!process.env.DEEPSEEK_API_KEY) return res.status(503).json({ error: 'DeepSeek is not configured. Add DEEPSEEK_API_KEY to backend/.env and restart the backend.' });
+  if (!process.env.DEEPSEEK_API_KEY) return res.status(503).json({ error: 'DeepSeek is not configured. Add DEEPSEEK_API_KEY to the Node.js app environment or to .env beside app.js, then restart the backend.' });
   if (!req.file) return res.status(400).json({ error: 'Choose a receipt image first.' });
   try {
     const imageUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
