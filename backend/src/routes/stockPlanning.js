@@ -282,12 +282,15 @@ function calculate(item, guestNights) {
 router.get('/overview', async (req, res) => {
   try {
     const selects = sources.map(({ table, department, category }) => `
-      SELECT i.id, '${table}' AS source_table, '${department}' AS department,
+      SELECT i.id,
+        CONVERT('${table}' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS source_table,
+        CONVERT('${department}' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS department,
         CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS name,
         CONVERT(COALESCE(i.\`${category}\`, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS category,
         i.quantity,
         CONVERT(COALESCE(i.unit, 'each') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS unit,
-        COALESCE(i.item_type, 'stocked') AS item_type, COALESCE(i.auto_reorder_enabled, 0) AS legacy_enabled,
+        CONVERT(COALESCE(i.item_type, 'stocked') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS item_type,
+        COALESCE(i.auto_reorder_enabled, 0) AS legacy_enabled,
         COALESCE(i.reorder_level, 0) AS legacy_minimum, COALESCE(i.reorder_target, 0) AS legacy_target,
         COALESCE(i.unit_price, 0) AS legacy_price
       FROM \`${table}\` i WHERE i.is_active = 1 AND COALESCE(i.is_folder, 0) = 0
