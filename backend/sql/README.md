@@ -2,6 +2,8 @@
 
 `stock-planning-schema.sql` is a manually applied schema file. It is intentionally not imported by `db-migrations.js` and is not run automatically at startup.
 
+To inspect the current database without changing it, select the target database in phpMyAdmin and run `stock-planning-database-check.sql`. It reports whether the planning tables and department inventory columns used by Stock Planning and the Needs inventory picker are present.
+
 Before applying it to any database:
 
 1. Take a backup and verify that it can be restored.

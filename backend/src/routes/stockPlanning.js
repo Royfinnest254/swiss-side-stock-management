@@ -335,7 +335,7 @@ router.get('/overview', async (req, res) => {
     res.json({ items, planning_period: planningPeriod ? { ...planningPeriod, guest_nights: guestNights } : null });
   } catch (err) {
     console.error('[Stock planning overview]', err.message);
-    res.status(503).json({ error: 'Stock planning is not configured. Apply the supplied SQL schema and restart the app.' });
+    res.status(503).json({ error: 'Stock planning could not load. Check the database connection and required database objects; the backend log contains the specific SQL error.' });
   }
 });
 
@@ -345,7 +345,7 @@ router.put('/period', async (req, res) => {
   const startsOn = req.body.starts_on || null;
   const endsOn = req.body.ends_on || null;
   const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
-  if (guestNights === null || !label || label.length > 120 || (startsOn && !validDate(startsOn)) || (endsOn && !validDate(endsOn)) || (startsOn && endsOn && startsOn > endsOn)) return res.status(400).json({ error: 'Enter a valid planning period, date range, and non-negative guest-night total.' });
+  if (guestNights === null || !Number.isInteger(guestNights) || guestNights > 30 || !label || label.length > 120 || (startsOn && !validDate(startsOn)) || (endsOn && !validDate(endsOn)) || (startsOn && endsOn && startsOn > endsOn)) return res.status(400).json({ error: 'Enter a valid planning period and date range, with guest-nights from 0 to 30.' });
   try {
     await pool.query(`INSERT INTO inventory_planning_periods (period_key, period_label, guest_nights, starts_on, ends_on, updated_by)
       VALUES ('active', ?, ?, COALESCE(?, CURDATE()), COALESCE(?, DATE_ADD(CURDATE(), INTERVAL 7 DAY)), ?)
@@ -420,7 +420,7 @@ router.patch('/incoming/:incomingId/status', async (req, res) => {
 
 router.post('/drafts', async (req, res) => {
   const guestNights = positiveNumber(req.body.guest_nights);
-  if (guestNights === null || !Array.isArray(req.body.lines)) return res.status(400).json({ error: 'Invalid planning snapshot.' });
+  if (guestNights === null || !Number.isInteger(guestNights) || guestNights > 30 || !Array.isArray(req.body.lines)) return res.status(400).json({ error: 'Invalid planning snapshot. Guest-nights must be a whole number from 0 to 30.' });
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();

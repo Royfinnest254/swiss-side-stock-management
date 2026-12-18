@@ -31,4 +31,4 @@ jobs:
         with:
           node-version: '22'
       - name: Check local Markdown targets
-        run: node scripts/check-doc-links.js\n
+        run: node scripts/check-doc-links.js
