@@ -4,19 +4,20 @@ import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import api from '../lib/api';
 
-export default function TopBar({ onMenuClick }) {
+export default function TopBar({ onMenuClick, preview = false, previewTitle = null }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const userEmail = localStorage.getItem('swiss_side_user') || 'Manager';
-  const userRole = localStorage.getItem('swiss_side_role') || 'staff';
+  const userEmail = preview ? 'Roy Chumba' : localStorage.getItem('swiss_side_user') || 'Manager';
+  const userRole = preview ? 'admin' : localStorage.getItem('swiss_side_role') || 'staff';
   const [profile, setProfile] = useState({
-    displayName: localStorage.getItem('swiss_side_display_name') || userEmail.split('@')[0],
-    profilePhoto: localStorage.getItem('swiss_side_photo') || null,
+    displayName: preview ? 'Roy Chumba' : localStorage.getItem('swiss_side_display_name') || userEmail.split('@')[0],
+    profilePhoto: preview ? null : localStorage.getItem('swiss_side_photo') || null,
   });
   const displayName = profile.displayName;
   const profilePhoto = profile.profilePhoto;
 
   useEffect(() => {
+    if (preview) return undefined;
     // Silently fetch latest profile photo
     api.get('/auth/me').then(data => {
       const nextProfile = {
@@ -28,7 +29,7 @@ export default function TopBar({ onMenuClick }) {
       if (nextProfile.profilePhoto) localStorage.setItem('swiss_side_photo', nextProfile.profilePhoto);
       else localStorage.removeItem('swiss_side_photo');
     }).catch(() => {});
-  }, []);
+  }, [preview]);
 
   useEffect(() => {
     const handleProfileUpdate = event => {
@@ -42,6 +43,7 @@ export default function TopBar({ onMenuClick }) {
   }, [userEmail]);
 
   const handleLogout = () => {
+    if (preview) return;
     localStorage.removeItem('swiss_side_session');
     localStorage.removeItem('swiss_side_user');
     localStorage.removeItem('swiss_side_role');
@@ -51,7 +53,7 @@ export default function TopBar({ onMenuClick }) {
     navigate('/login');
   };
 
-  const pageName = location.pathname.split('/')[1] || 'Dashboard';
+  const pageName = previewTitle || location.pathname.split('/')[1] || 'Dashboard';
   const atDashboard = location.pathname === '/dashboard';
   const goBack = () => {
     if (window.history.length > 1) navigate(-1);
@@ -109,13 +111,13 @@ export default function TopBar({ onMenuClick }) {
 
         <div className="w-px h-6 bg-[#F3F4F6] mx-1 md:mx-2 hidden md:block" />
 
-        <button
+        {!preview && <button
           onClick={handleLogout}
           className="w-10 h-10 flex items-center justify-center text-[#6B7280] hover:text-[#A0604E] hover:bg-[#A0604E]/5 rounded-xl transition-all"
           title="Sign Out"
         >
           <LogOut size={20} />
-        </button>
+        </button>}
       </div>
     </header>
   );

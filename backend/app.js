@@ -97,6 +97,7 @@ const roomTemplatesRoutes = require('./src/routes/roomTemplates');
 const roomsRoutes = require('./src/routes/rooms');
 const transactionsRoutes = require('./src/routes/transactions');
 const usageTrackingRoutes = require('./src/routes/usageTracking');
+const stockPlanningRoutes = require('./src/routes/stockPlanning');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
@@ -119,6 +120,7 @@ app.use('/api/room-templates', roomTemplatesRoutes);
 app.use('/api/rooms', roomsRoutes);
 app.use('/api/transactions', transactionsRoutes);
 app.use('/api/usage-tracking', usageTrackingRoutes);
+app.use('/api/stock-planning', stockPlanningRoutes);
 
 // Remove debug route from production
 // DO NOT add /debug-db back
