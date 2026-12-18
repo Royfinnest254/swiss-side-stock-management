@@ -303,15 +303,28 @@ router.get('/overview', async (req, res) => {
       LEFT JOIN inventory_planning_policies p ON p.source_table = inv.source_table AND p.inventory_item_id = inv.id
       ORDER BY inv.department, inv.name
     `);
-    const [[planningPeriod]] = await pool.query("SELECT period_label, guest_nights, starts_on, ends_on FROM inventory_planning_periods WHERE period_key = 'active' LIMIT 1");
-    const [incomingRows] = await pool.query("SELECT source_table, inventory_item_id, SUM(quantity_base_unit) AS incoming_quantity FROM inventory_planning_incoming WHERE status = 'confirmed' GROUP BY source_table, inventory_item_id");
-    const incomingMap = new Map(incomingRows.map(row => [`${row.source_table}:${row.inventory_item_id}`, Number(row.incoming_quantity)]));
+    const [[planningPeriod]] = await pool.query("SELECT period_label, guest_nights, DATE_FORMAT(starts_on, '%Y-%m-%d') AS starts_on, DATE_FORMAT(ends_on, '%Y-%m-%d') AS ends_on FROM inventory_planning_periods WHERE period_key = 'active' LIMIT 1");
+    const [incomingRows] = await pool.query("SELECT id, source_table, inventory_item_id, quantity_base_unit, DATE_FORMAT(expected_on, '%Y-%m-%d') AS expected_on, reference_label, status FROM inventory_planning_incoming WHERE status = 'confirmed' ORDER BY expected_on, id");
+    const incomingMap = new Map();
+    for (const incoming of incomingRows) {
+      const key = `${incoming.source_table}:${incoming.inventory_item_id}`;
+      const entries = incomingMap.get(key) || [];
+      entries.push(incoming);
+      incomingMap.set(key, entries);
+    }
     const guestNights = Number(planningPeriod?.guest_nights || 0);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const dateString = value => value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10);
+    const horizonIso = planningPeriod?.ends_on ? dateString(planningPeriod.ends_on) : new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
     const items = rows.map(row => {
+      const incomingEntries = incomingMap.get(`${row.source_table}:${row.id}`) || [];
+      const availableIncoming = incomingEntries.filter(entry => entry.expected_on && entry.expected_on >= todayIso && entry.expected_on <= horizonIso);
       const item = {
         id: `${row.source_table}:${row.id}`, inventory_item_id: row.id, source_table: row.source_table,
         name: row.name, department: row.department, category: row.category, quantity: Number(row.quantity || 0), unit: row.unit,
-        incoming_quantity: incomingMap.get(`${row.source_table}:${row.id}`) || 0,
+        incoming_entries: incomingEntries,
+        incoming_quantity: availableIncoming.reduce((sum, entry) => sum + Number(entry.quantity_base_unit || 0), 0),
+        uncounted_incoming_quantity: incomingEntries.filter(entry => !entry.expected_on || entry.expected_on < todayIso || entry.expected_on > horizonIso).reduce((sum, entry) => sum + Number(entry.quantity_base_unit || 0), 0),
         enabled: Boolean(row.effective_enabled) && row.item_type === 'stocked', minimum: Number(row.effective_minimum || 0),
         target: Number(row.effective_target || 0), pack_size: Number(row.effective_pack_size || 0),
         pack_price: Number(row.effective_pack_price || 0), guest_driven: Boolean(row.effective_guest_driven),
@@ -329,7 +342,10 @@ router.get('/overview', async (req, res) => {
 router.put('/period', async (req, res) => {
   const guestNights = positiveNumber(req.body.guest_nights);
   const label = String(req.body.label || '').trim();
-  if (guestNights === null || !label || label.length > 120) return res.status(400).json({ error: 'Enter a planning period and a non-negative guest-night total.' });
+  const startsOn = req.body.starts_on || null;
+  const endsOn = req.body.ends_on || null;
+  const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+  if (guestNights === null || !label || label.length > 120 || (startsOn && !validDate(startsOn)) || (endsOn && !validDate(endsOn)) || (startsOn && endsOn && startsOn > endsOn)) return res.status(400).json({ error: 'Enter a valid planning period, date range, and non-negative guest-night total.' });
   try {
     await pool.query(`INSERT INTO inventory_planning_periods (period_key, period_label, guest_nights, starts_on, ends_on, updated_by)
       VALUES ('active', ?, ?, COALESCE(?, CURDATE()), COALESCE(?, DATE_ADD(CURDATE(), INTERVAL 7 DAY)), ?)
@@ -375,16 +391,30 @@ router.post('/incoming/:sourceTable/:itemId', async (req, res) => {
   const source = sources.find(option => option.table === sourceTable);
   const itemId = Number(req.params.itemId);
   const quantity = positiveNumber(req.body.quantity);
-  if (!source || !Number.isInteger(itemId) || itemId < 1 || quantity === null || quantity <= 0) return res.status(400).json({ error: 'Choose an item and enter a positive incoming quantity.' });
+  const expectedOn = req.body.expected_on || null;
+  if (!source || !Number.isInteger(itemId) || itemId < 1 || quantity === null || quantity <= 0 || (expectedOn && (!/^\d{4}-\d{2}-\d{2}$/.test(expectedOn) || Number.isNaN(Date.parse(`${expectedOn}T00:00:00Z`)) || new Date(`${expectedOn}T00:00:00Z`).toISOString().slice(0, 10) !== expectedOn))) return res.status(400).json({ error: 'Choose an item, enter a positive quantity, and use a valid expected date.' });
   try {
     const [[item]] = await pool.query(`SELECT id FROM \`${source.table}\` WHERE id = ? AND is_active = 1 AND COALESCE(is_folder, 0) = 0 LIMIT 1`, [itemId]);
     if (!item) return res.status(404).json({ error: 'Active inventory item not found.' });
     await pool.query(`INSERT INTO inventory_planning_incoming (source_table, inventory_item_id, quantity_base_unit, expected_on, reference_label, status, created_by)
-      VALUES (?, ?, ?, ?, ?, 'confirmed', ?)`, [sourceTable, itemId, quantity, req.body.expected_on || null, String(req.body.reference_label || '').slice(0, 180) || null, req.user.id]);
+      VALUES (?, ?, ?, ?, ?, 'confirmed', ?)`, [sourceTable, itemId, quantity, expectedOn, String(req.body.reference_label || '').slice(0, 180) || null, req.user.id]);
     res.status(201).json({ success: true });
   } catch (err) {
     console.error('[Stock planning incoming]', err.message);
     res.status(503).json({ error: 'Could not save incoming stock. Apply the supplied SQL schema first.' });
+  }
+});
+
+router.patch('/incoming/:incomingId/status', async (req, res) => {
+  const nextStatus = String(req.body.status || '');
+  if (!['received', 'cancelled'].includes(nextStatus)) return res.status(400).json({ error: 'Close an expected delivery as received after posting its stock receipt, or cancel it.' });
+  try {
+    const [result] = await pool.query("UPDATE inventory_planning_incoming SET status = ? WHERE id = ? AND status = 'confirmed'", [nextStatus, req.params.incomingId]);
+    if (!result.affectedRows) return res.status(404).json({ error: 'Open incoming entry not found; it may already be closed.' });
+    res.json({ success: true, status: nextStatus });
+  } catch (err) {
+    console.error('[Incoming status update]', err.message);
+    res.status(503).json({ error: 'Could not close incoming quantity.' });
   }
 });
 
@@ -394,6 +424,7 @@ router.post('/drafts', async (req, res) => {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
+    const [[period]] = await connection.query("SELECT ends_on FROM inventory_planning_periods WHERE period_key = 'active' LIMIT 1");
     // Use the established Needs > Reorder Draft workflow as the one purchasing
     // destination. The separate inventory_purchase_plans tables are legacy
     // snapshots and are deliberately not populated by this action.
@@ -420,7 +451,7 @@ router.post('/drafts', async (req, res) => {
         WHERE i.id = ? AND i.is_active = 1 AND COALESCE(i.is_folder, 0) = 0 LIMIT 1`, [source.table, inventoryItemId]);
       const inventoryItem = record;
       if (!inventoryItem) continue;
-      const [[incoming]] = await connection.query("SELECT COALESCE(SUM(quantity_base_unit),0) AS quantity FROM inventory_planning_incoming WHERE source_table = ? AND inventory_item_id = ? AND status = 'confirmed'", [source.table, inventoryItemId]);
+      const [[incoming]] = await connection.query("SELECT COALESCE(SUM(quantity_base_unit),0) AS quantity FROM inventory_planning_incoming WHERE source_table = ? AND inventory_item_id = ? AND status = 'confirmed' AND expected_on >= CURDATE() AND expected_on <= COALESCE(?, DATE_ADD(CURDATE(), INTERVAL 7 DAY))", [source.table, inventoryItemId, period?.ends_on || null]);
       const values = calculate({ quantity: Number(inventoryItem.quantity) || 0, incoming_quantity: Number(incoming.quantity) || 0, enabled: Boolean(inventoryItem.enabled) && inventoryItem.item_type === 'stocked', minimum: Number(inventoryItem.minimum_quantity), target: Number(inventoryItem.target_quantity), pack_size: Number(inventoryItem.pack_size), pack_price: Number(inventoryItem.pack_price), guest_driven: Boolean(inventoryItem.guest_driven), use_per_guest_night: Number(inventoryItem.use_per_guest_night) }, guestNights);
       if (values.suggested_quantity <= 0) continue;
       const unit = inventoryItem.unit || 'each';

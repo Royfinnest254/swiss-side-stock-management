@@ -34,6 +34,8 @@ export default function ReorderPlanning({ preview = false }) {
   const [rows, setRows] = useState(preview ? demoRows : []);
   const [guestNights, setGuestNights] = useState(40);
   const [period, setPeriod] = useState('Next delivery cycle · 7 days');
+  const [startsOn, setStartsOn] = useState('');
+  const [endsOn, setEndsOn] = useState('');
   const [filter, setFilter] = useState('All items');
   const [department, setDepartment] = useState('All departments');
   const [search, setSearch] = useState('');
@@ -59,6 +61,8 @@ export default function ReorderPlanning({ preview = false }) {
       setRows((data.items || []).map(item => ({ ...item, incoming: item.incoming_quantity, pack: item.pack_size, price: item.pack_price, rate: item.use_per_guest_night })));
       setGuestNights(data.planning_period?.guest_nights ?? 0);
       setPeriod(data.planning_period?.label || 'Next delivery cycle');
+      setStartsOn(data.planning_period?.starts_on || '');
+      setEndsOn(data.planning_period?.ends_on || '');
     }).catch(err => setError(err?.error || 'Stock planning tables are not ready. Apply the supplied SQL schema, then reload.'))
       .finally(() => setLoading(false));
   }, [preview]);
@@ -96,7 +100,7 @@ export default function ReorderPlanning({ preview = false }) {
   const updateRow = (id, changes) => setRows(current => current.map(item => item.id === id ? { ...item, ...changes } : item));
   const savePeriod = async () => {
     if (preview) { setNotice('Preview saved locally for this screen only.'); return; }
-    try { await api.put('/stock-planning/period', { guest_nights: Number(guestNights), label: period }); setNotice('Planning inputs saved.'); }
+    try { await api.put('/stock-planning/period', { guest_nights: Number(guestNights), label: period, starts_on: startsOn, ends_on: endsOn }); setNotice('Planning inputs saved.'); }
     catch (err) { setNotice(err?.error || 'Could not save planning inputs.'); }
   };
   const savePolicy = async (item) => {
@@ -118,11 +122,19 @@ export default function ReorderPlanning({ preview = false }) {
       return;
     }
     try {
-      await api.post(`/stock-planning/incoming/${item.source_table}/${item.inventory_item_id}`, { quantity, reference_label: 'Manual confirmed incoming' });
+      await api.post(`/stock-planning/incoming/${item.source_table}/${item.inventory_item_id}`, { quantity, expected_on: item.incomingDate || null, reference_label: item.incomingReference || 'Manual confirmed incoming' });
       const data = await api.get('/stock-planning/overview');
       setRows((data.items || []).map(row => ({ ...row, incoming: row.incoming_quantity, pack: row.pack_size, price: row.pack_price, rate: row.use_per_guest_night })));
       setNotice(`Confirmed incoming quantity saved for ${item.name}.`);
     } catch (err) { setNotice(err?.error || 'Could not save incoming stock.'); }
+  };
+  const closeIncoming = async (item, entry, status) => {
+    try {
+      await api.patch(`/stock-planning/incoming/${entry.id}/status`, { status });
+      const data = await api.get('/stock-planning/overview');
+      setRows((data.items || []).map(row => ({ ...row, incoming: row.incoming_quantity, pack: row.pack_size, price: row.pack_price, rate: row.use_per_guest_night })));
+      setNotice(status === 'received' ? `Incoming entry closed. Confirm the delivery was already posted to ${item.name} stock.` : `Incoming entry cancelled for ${item.name}; stock was not changed.`);
+    } catch (err) { setNotice(err?.error || 'Could not update this incoming entry.'); }
   };
   const createDraft = async () => {
     if (preview) { setNotice('Preview only: no purchase draft was written.'); return; }
@@ -212,8 +224,10 @@ export default function ReorderPlanning({ preview = false }) {
 
     <section className="system-card p-5 md:p-7">
       <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-lg font-black">Demand input</h2><p className="mt-1 text-sm text-slate-500">Only items explicitly marked guest-driven use guest-nights. Other items use their min/target policy.</p></div><span className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600"><Settings2 size={14}/> Manual input · Sheets not connected</span></div>
-      <div className="mt-5 grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+      <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-5 sm:items-end">
         <label className="text-xs font-bold text-slate-600">Planning period<input className="input-field mt-1" value={period} onChange={e => setPeriod(e.target.value)} /></label>
+        <label className="text-xs font-bold text-slate-600">Starts on<input className="input-field mt-1" type="date" value={startsOn} onChange={e => setStartsOn(e.target.value)} /></label>
+        <label className="text-xs font-bold text-slate-600">Expected delivery / period end<input className="input-field mt-1" type="date" min={startsOn} value={endsOn} onChange={e => setEndsOn(e.target.value)} /></label>
         <label className="text-xs font-bold text-slate-600">Expected guest-nights<input className="input-field mt-1" type="number" min="0" step="1" value={guestNights} onChange={e => setGuestNights(e.target.value)} /><span className="mt-1 block font-normal text-slate-400">Guests × nights; enter the total for this period.</span></label>
         <button className="btn-secondary inline-flex items-center justify-center gap-2" onClick={savePeriod}><Check size={16}/> Save inputs</button>
       </div>
@@ -231,10 +245,23 @@ export default function ReorderPlanning({ preview = false }) {
       {loading ? <div className="p-12 text-center text-sm text-slate-500"><RefreshCw className="mx-auto mb-3 animate-spin"/>Loading plan…</div> : <div className="divide-y divide-slate-100">
         {filtered.map(item => <article key={item.id} className="grid gap-4 p-5 xl:grid-cols-[1.4fr_1fr_1.5fr_1.2fr] xl:items-center">
           <div><div className="flex flex-wrap items-center gap-2"><h3 className="font-black text-slate-900">{item.name}</h3><span className={`rounded-full border px-2.5 py-1 text-[10px] font-black ${statusStyles[item.status]}`}>{statusLabels[item.status]}</span></div><div className="mt-1 text-xs text-slate-500">{item.department} · {item.category}</div></div>
-          <div className="grid grid-cols-3 gap-2 text-xs"><div><div className="text-slate-400">On hand</div><strong>{item.quantity} {item.unit}</strong></div><div><div className="text-slate-400">Incoming</div><strong>{item.incoming} {item.unit}</strong></div><div><div className="text-slate-400">Minimum</div><strong>{item.minimum || '—'} {item.minimum ? item.unit : ''}</strong></div></div>
+          <div className="grid grid-cols-3 gap-2 text-xs"><div><div className="text-slate-400">On hand</div><strong>{item.quantity} {item.unit}</strong></div><div><div className="text-slate-400">Due by period end</div><strong>{item.incoming} {item.unit}</strong>{item.uncounted_incoming_quantity > 0 && <span className="block text-amber-700">{item.uncounted_incoming_quantity} {item.unit} overdue, undated, or outside period; excluded</span>}</div><div><div className="text-slate-400">Minimum</div><strong>{item.minimum || '—'} {item.minimum ? item.unit : ''}</strong></div></div>
           <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">{item.status === 'setup' ? <><CircleHelp size={15} className="mr-1 inline text-amber-600"/>Set minimum, target and pack size to calculate a suggestion.</> : item.status === 'okay' ? `Projected balance ${item.projected.toFixed(1)} ${item.unit}; target ${item.target} ${item.unit}. No buy suggested.` : <><span className="font-bold text-slate-800">{item.packs} pack{item.packs === 1 ? '' : 's'} · {item.buy} {item.unit}</span><span className="block mt-1">On hand + incoming − {item.forecast.toFixed(1)} {item.unit} estimated use = {item.projected.toFixed(1)} {item.unit}; target {item.target} {item.unit}. Pack size {item.pack} {item.unit}.</span></>}</div>
           <div className="flex flex-wrap items-center gap-3 xl:justify-end"><span className="text-sm font-black">KES {Number(item.estimatedCost || 0).toLocaleString()}</span>{item.status !== 'setup' && <label className="flex items-center gap-2 text-xs text-slate-500"><input type="checkbox" checked={!!item.guestDriven} onChange={e => updateRow(item.id,{guestDriven:e.target.checked})}/>Guest-driven</label>}<button onClick={() => setExpandedId(expandedId === item.id ? null : item.id)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100" title="Configure item rule"><ChevronDown size={17}/></button></div>
-          {expandedId === item.id && <div className="col-span-full grid gap-3 rounded-xl border border-slate-100 bg-white p-3 sm:grid-cols-3 xl:grid-cols-6"><label className="flex items-center gap-2 text-[11px] font-bold text-slate-500"><input type="checkbox" checked={!!item.enabled} onChange={e => updateRow(item.id,{enabled:e.target.checked})}/>Include in reorder</label><label className="flex items-center gap-2 text-[11px] font-bold text-slate-500"><input type="checkbox" checked={!!item.guestDriven} onChange={e => updateRow(item.id,{guestDriven:e.target.checked})}/>Guest-driven</label><label className="text-[11px] font-bold text-slate-500">Minimum<input className="input-field mt-1 h-10" type="number" min="0" value={item.minimum} onChange={e => updateRow(item.id,{minimum:Number(e.target.value)})}/></label><label className="text-[11px] font-bold text-slate-500">Target<input className="input-field mt-1 h-10" type="number" min="0" value={item.target} onChange={e => updateRow(item.id,{target:Number(e.target.value)})}/></label><label className="text-[11px] font-bold text-slate-500">Supplier pack size<input className="input-field mt-1 h-10" type="number" min="0.001" step="0.001" value={item.pack} onChange={e => updateRow(item.id,{pack:Number(e.target.value)})}/></label><label className="text-[11px] font-bold text-slate-500">Pack price (KES)<input className="input-field mt-1 h-10" type="number" min="0" step="0.01" value={item.pack_price ?? item.price} onChange={e => updateRow(item.id,{pack_price:Number(e.target.value),price:Number(e.target.value)})}/></label><label className="text-[11px] font-bold text-slate-500">Use / guest-night<input className="input-field mt-1 h-10" type="number" min="0" step="0.001" disabled={!item.guestDriven} value={item.use_per_guest_night ?? item.rate} onChange={e => updateRow(item.id,{use_per_guest_night:Number(e.target.value),rate:Number(e.target.value)})}/></label><label className="text-[11px] font-bold text-slate-500">Add confirmed incoming ({item.unit})<input className="input-field mt-1 h-10" type="number" min="0.001" step="0.001" value={item.incomingAdd || ''} onChange={e => updateRow(item.id,{incomingAdd:e.target.value})}/></label><div className="col-span-full flex flex-wrap justify-end gap-2"><button className="btn-secondary h-10" onClick={() => addIncoming(item)}>Save incoming quantity</button><button className="btn-secondary h-10" onClick={() => savePolicy(item)}>Save reorder settings</button></div></div>}
+          {expandedId === item.id && <div className="col-span-full grid gap-3 rounded-xl border border-slate-100 bg-white p-3 sm:grid-cols-3 xl:grid-cols-6">
+            <label className="flex items-center gap-2 text-[11px] font-bold text-slate-500"><input type="checkbox" checked={!!item.enabled} onChange={e => updateRow(item.id,{enabled:e.target.checked})}/>Include in reorder</label>
+            <label className="flex items-center gap-2 text-[11px] font-bold text-slate-500"><input type="checkbox" checked={!!item.guestDriven} onChange={e => updateRow(item.id,{guestDriven:e.target.checked})}/>Guest-driven</label>
+            <label className="text-[11px] font-bold text-slate-500">Minimum<input className="input-field mt-1 h-10" type="number" min="0" value={item.minimum} onChange={e => updateRow(item.id,{minimum:Number(e.target.value)})}/></label>
+            <label className="text-[11px] font-bold text-slate-500">Target<input className="input-field mt-1 h-10" type="number" min="0" value={item.target} onChange={e => updateRow(item.id,{target:Number(e.target.value)})}/></label>
+            <label className="text-[11px] font-bold text-slate-500">Supplier pack size<input className="input-field mt-1 h-10" type="number" min="0.001" step="0.001" value={item.pack} onChange={e => updateRow(item.id,{pack:Number(e.target.value)})}/></label>
+            <label className="text-[11px] font-bold text-slate-500">Pack price (KES)<input className="input-field mt-1 h-10" type="number" min="0" step="0.01" value={item.pack_price ?? item.price} onChange={e => updateRow(item.id,{pack_price:Number(e.target.value),price:Number(e.target.value)})}/></label>
+            <label className="text-[11px] font-bold text-slate-500">Use / guest-night<input className="input-field mt-1 h-10" type="number" min="0" step="0.001" disabled={!item.guestDriven} value={item.use_per_guest_night ?? item.rate} onChange={e => updateRow(item.id,{use_per_guest_night:Number(e.target.value),rate:Number(e.target.value)})}/></label>
+            <label className="text-[11px] font-bold text-slate-500">Incoming quantity ({item.unit})<input className="input-field mt-1 h-10" type="number" min="0.001" step="0.001" value={item.incomingAdd || ''} onChange={e => updateRow(item.id,{incomingAdd:e.target.value})}/></label>
+            <label className="text-[11px] font-bold text-slate-500">Expected delivery date<input className="input-field mt-1 h-10" type="date" value={item.incomingDate || ''} onChange={e => updateRow(item.id,{incomingDate:e.target.value})}/></label>
+            <label className="text-[11px] font-bold text-slate-500">Order / supplier reference<input className="input-field mt-1 h-10" value={item.incomingReference || ''} onChange={e => updateRow(item.id,{incomingReference:e.target.value})}/></label>
+            <div className="col-span-full flex flex-wrap justify-end gap-2"><button className="btn-secondary h-10" onClick={() => addIncoming(item)}>Record expected delivery</button><button className="btn-secondary h-10" onClick={() => savePolicy(item)}>Save reorder settings</button></div>
+            {!!item.incoming_entries?.length && <div className="col-span-full space-y-2"><h4 className="text-xs font-black">Open expected deliveries</h4>{item.incoming_entries.map(entry => <div key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-3 text-xs"><span>{entry.quantity_base_unit} {item.unit} expected {entry.expected_on ? `on ${String(entry.expected_on).slice(0,10)}` : 'date not set'} · {entry.reference_label || `Entry #${entry.id}`}</span><span className="flex gap-2"><button className="font-bold text-emerald-700" onClick={() => closeIncoming(item,entry,'received')}>Close after stock is received</button><button className="font-bold text-rose-700" onClick={() => closeIncoming(item,entry,'cancelled')}>Cancel expected delivery</button></span></div>)}</div>}
+          </div>}
         </article>)}
         {!filtered.length && <div className="p-12 text-center text-sm text-slate-500">No items match these filters.</div>}
       </div>}
