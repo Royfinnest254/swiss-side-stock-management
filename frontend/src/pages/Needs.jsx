@@ -1092,14 +1092,14 @@ export default function Needs() {
                    </div>
                  </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left"><thead><tr><th className="px-5 py-3">Item</th><th className="px-5 py-3">Department</th><th className="px-5 py-3">Quantity</th><th className="px-5 py-3">Unit</th><th className="px-5 py-3">Reason / Notes</th><th className="px-5 py-3 text-right">Actions</th></tr></thead>
+                  <table className="w-full min-w-[980px] text-left"><thead><tr><th className="px-5 py-3">Item</th><th className="px-5 py-3">Department</th><th className="px-5 py-3">Quantity</th><th className="px-5 py-3">Unit</th><th className="px-5 py-3">Reason / Notes</th><th className="px-5 py-3 text-right">Actions</th></tr></thead>
                     <tbody className="divide-y divide-gray-100">
                        {visibleReorderItems.map(item => <tr key={item.id} className={Number(item.is_included) === 0 ? 'opacity-55' : ''}>
                          <td className="px-5 py-4 font-bold"><label className="flex items-center gap-3"><input aria-label={`${Number(item.is_included) === 0 ? 'Include' : 'Remove'} ${item.name}`} type="checkbox" checked={Number(item.is_included) !== 0} disabled={!!item.purchased} onChange={event => setReorderLineIncluded(item, event.target.checked)} /><span>{item.name}{item.is_manual ? <span className="ml-2 text-[9px] text-slate-400 uppercase">Manual</span> : null}</span></label></td>
                         <td className="px-5 py-4 text-xs uppercase text-slate-500">{item.department}</td>
                         <td className="px-5 py-4">{item.suggested_quantity}</td><td className="px-5 py-4">{item.unit}</td>
                         <td className="px-5 py-4 text-xs text-slate-500">{item.notes || 'Added manually'}</td>
-                        <td className="px-5 py-4"><div className="flex justify-end gap-2">
+                        <td className="px-5 py-4"><div className="flex flex-wrap justify-end gap-2">
                            {!item.purchased && <><button type="button" onClick={() => triggerEditItem(item)} title="Edit line" aria-label={`Edit ${item.name}`} className="h-10 min-w-10 rounded-lg bg-amber-50 px-3 text-amber-700 flex items-center justify-center"><Edit size={14} /><span className="ml-1 text-xs font-semibold">Edit</span></button><button type="button" onClick={() => setReorderLineIncluded(item, false)} title="Remove from draft" aria-label={`Remove ${item.name} from draft`} className="h-10 min-w-10 rounded-lg bg-red-50 px-3 text-red-600 flex items-center justify-center"><Trash2 size={14} /><span className="ml-1 text-xs font-semibold">Remove</span></button>{Number(item.is_included) !== 0 && <button onClick={() => setPurchaseModal({ open: true, listId: reorderList.id, item })} title="Record purchase and restock" className="h-10 px-3 rounded-lg bg-green-50 text-green-700 text-xs font-black uppercase">Received</button>}</>}
                           {item.purchased && <span className="text-[9px] font-black uppercase text-green-700">Restocked</span>}
                         </div></td>

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Check, ChevronDown, CircleHelp, FileUp, RefreshCw, Search, Settings2, ShoppingCart, Sparkles, TrendingDown } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Camera, Check, ChevronDown, CircleHelp, FileUp, RefreshCw, Search, Settings2, ShoppingCart, Sparkles, TrendingDown } from 'lucide-react';
 import api from '../lib/api';
 
 const demoRows = [
@@ -32,7 +32,7 @@ const statusLabels = { low: 'Below minimum', risk: 'Shortage projected', watch: 
 
 export default function ReorderPlanning({ preview = false }) {
   const [rows, setRows] = useState(preview ? demoRows : []);
-  const [guestNights, setGuestNights] = useState(40);
+  const [guestNights, setGuestNights] = useState(30);
   const [period, setPeriod] = useState('Next delivery cycle · 7 days');
   const [startsOn, setStartsOn] = useState('');
   const [endsOn, setEndsOn] = useState('');
@@ -54,16 +54,18 @@ export default function ReorderPlanning({ preview = false }) {
   const [receiptCatalog, setReceiptCatalog] = useState({});
   const [receiptPosting, setReceiptPosting] = useState(false);
   const [savedReceipts, setSavedReceipts] = useState([]);
+  const receiptFileInput = useRef(null);
+  const receiptCameraInput = useRef(null);
 
   useEffect(() => {
     if (preview) return;
     api.get('/stock-planning/overview').then(data => {
       setRows((data.items || []).map(item => ({ ...item, incoming: item.incoming_quantity, pack: item.pack_size, price: item.pack_price, rate: item.use_per_guest_night })));
-      setGuestNights(data.planning_period?.guest_nights ?? 0);
+      setGuestNights(Math.min(30, Math.max(0, Number(data.planning_period?.guest_nights ?? 30) || 0)));
       setPeriod(data.planning_period?.label || 'Next delivery cycle');
       setStartsOn(data.planning_period?.starts_on || '');
       setEndsOn(data.planning_period?.ends_on || '');
-    }).catch(err => setError(err?.error || 'Stock planning tables are not ready. Apply the supplied SQL schema, then reload.'))
+    }).catch(err => setError(err?.error || 'Stock planning could not load. Check the database connection, required database objects, and deployed backend version.'))
       .finally(() => setLoading(false));
   }, [preview]);
 
@@ -98,6 +100,11 @@ export default function ReorderPlanning({ preview = false }) {
   const totalCost = computed.filter(item => item.status !== 'setup').reduce((sum, item) => sum + item.estimatedCost, 0);
 
   const updateRow = (id, changes) => setRows(current => current.map(item => item.id === id ? { ...item, ...changes } : item));
+  const updatePolicyField = (item, changes) => {
+    const updated = { ...item, ...changes };
+    updateRow(item.id, changes);
+    savePolicy(updated);
+  };
   const savePeriod = async () => {
     if (preview) { setNotice('Preview saved locally for this screen only.'); return; }
     try { await api.put('/stock-planning/period', { guest_nights: Number(guestNights), label: period, starts_on: startsOn, ends_on: endsOn }); setNotice('Planning inputs saved.'); }
@@ -194,15 +201,20 @@ export default function ReorderPlanning({ preview = false }) {
       <button onClick={createDraft} className="btn-primary inline-flex items-center justify-center gap-2"><ShoppingCart size={17}/> Create reorder draft</button>
     </header>
     {notice && <div className={`rounded-2xl border px-4 py-3 text-sm ${preview ? 'border-blue-100 bg-blue-50 text-blue-800' : 'border-emerald-100 bg-emerald-50 text-emerald-800'}`}>{notice}</div>}
-    {error && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Database setup needed.</strong> {error} This page is in live mode; the demo is available at <code>/preview/reorder</code>.</div>}
+    {error && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Stock planning unavailable.</strong> {error}</div>}
 
     <section className="system-card p-5 md:p-7">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h2 className="text-lg font-black">AI receipt draft</h2><p className="mt-1 max-w-3xl text-sm text-slate-500">DeepSeek extracts candidate fields. The original image is not stored. Every included line must be matched to a registered inventory item, checked in that item’s stock unit, and saved before an administrator can post it.</p></div>
-        <span className="rounded-full bg-violet-50 px-3 py-1.5 text-xs font-bold text-violet-700">DeepSeek · human review · admin posting</span>
+        <div><h2 className="text-lg font-black">Receipt scan</h2><p className="mt-1 max-w-3xl text-sm text-slate-500">Scan or choose a receipt photo, then match the extracted lines to inventory.</p></div>
       </div>
-      <div className="mt-4 flex flex-wrap items-center gap-3"><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => { setReceiptFile(e.target.files?.[0] || null); setReceiptDraft(null); setReceiptId(null); setReceiptLines([]); }} className="max-w-full text-sm"/><button onClick={extractReceipt} disabled={receiptBusy || preview} className="btn-primary inline-flex items-center gap-2 disabled:opacity-50"><FileUp size={16}/>{receiptBusy ? 'Reading receipt…' : 'Extract receipt draft'}</button>{receiptFile && <span className="text-xs text-slate-500">{receiptFile.name} · max 7 MB</span>}</div>
-      {preview && <p className="mt-3 text-xs text-amber-700">Receipt AI requires the signed-in live API. Preview mode never uploads files.</p>}
+      <input ref={receiptFileInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => { setReceiptFile(e.target.files?.[0] || null); setReceiptDraft(null); setReceiptId(null); setReceiptLines([]); }}/>
+      <input ref={receiptCameraInput} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={e => { setReceiptFile(e.target.files?.[0] || null); setReceiptDraft(null); setReceiptId(null); setReceiptLines([]); }}/>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => receiptCameraInput.current?.click()} disabled={preview} className="btn-secondary inline-flex items-center gap-2 disabled:opacity-50"><Camera size={16}/>Take photo</button>
+        <button type="button" onClick={() => receiptFileInput.current?.click()} disabled={preview} className="btn-secondary inline-flex items-center gap-2 disabled:opacity-50"><FileUp size={16}/>Choose photo</button>
+        {receiptFile && <span className="min-w-0 break-all text-xs text-slate-500">{receiptFile.name} · max 7 MB</span>}
+        <button onClick={extractReceipt} disabled={receiptBusy || preview || !receiptFile} className="btn-primary inline-flex items-center gap-2 disabled:opacity-50"><Sparkles size={16}/>{receiptBusy ? 'Reading…' : 'Scan receipt'}</button>
+      </div>
       {savedReceipts.some(receipt => receipt.status === 'draft') && <div className="mt-4 rounded-xl bg-slate-50 p-4"><strong className="text-sm">Saved receipt drafts</strong><div className="mt-2 flex flex-wrap gap-2">{savedReceipts.filter(receipt => receipt.status === 'draft').map(receipt => <button key={receipt.id} type="button" className="rounded-lg border bg-white px-3 py-2 text-left text-xs" onClick={() => openSavedReceipt(receipt.id)}>#{receipt.id} · {receipt.supplier_name || 'Unknown supplier'} {receipt.receipt_number || ''} · {receipt.total ?? 'total unclear'} {receipt.currency || ''} · Reopen</button>)}</div></div>}
       {receiptDraft && <div className="mt-5 overflow-hidden rounded-xl border border-slate-200">
         <div className="flex flex-wrap justify-between gap-2 bg-slate-50 p-4 text-sm"><strong>{receiptDraft.supplier_name || 'Supplier not identified'} {receiptDraft.receipt_number ? `· Receipt ${receiptDraft.receipt_number}` : ''} · Receipt #{receiptId} · {receiptStatus}</strong><span>{receiptDraft.purchase_date || 'Date unclear'} · {receiptDraft.currency || 'Currency unclear'} {receiptDraft.total ?? 'Total unclear'}</span></div>
@@ -228,7 +240,7 @@ export default function ReorderPlanning({ preview = false }) {
         <label className="text-xs font-bold text-slate-600">Planning period<input className="input-field mt-1" value={period} onChange={e => setPeriod(e.target.value)} /></label>
         <label className="text-xs font-bold text-slate-600">Starts on<input className="input-field mt-1" type="date" value={startsOn} onChange={e => setStartsOn(e.target.value)} /></label>
         <label className="text-xs font-bold text-slate-600">Expected delivery / period end<input className="input-field mt-1" type="date" min={startsOn} value={endsOn} onChange={e => setEndsOn(e.target.value)} /></label>
-        <label className="text-xs font-bold text-slate-600">Expected guest-nights<input className="input-field mt-1" type="number" min="0" step="1" value={guestNights} onChange={e => setGuestNights(e.target.value)} /><span className="mt-1 block font-normal text-slate-400">Guests × nights; enter the total for this period.</span></label>
+        <label className="text-xs font-bold text-slate-600">Expected guest-nights<input className="input-field mt-1" type="number" min="0" max="30" step="1" value={guestNights} onChange={e => setGuestNights(Math.min(30, Math.max(0, Number(e.target.value) || 0)))} /><span className="mt-1 block font-normal text-slate-400">Enter the expected total, up to 30.</span></label>
         <button className="btn-secondary inline-flex items-center justify-center gap-2" onClick={savePeriod}><Check size={16}/> Save inputs</button>
       </div>
     </section>
@@ -247,10 +259,8 @@ export default function ReorderPlanning({ preview = false }) {
           <div><div className="flex flex-wrap items-center gap-2"><h3 className="font-black text-slate-900">{item.name}</h3><span className={`rounded-full border px-2.5 py-1 text-[10px] font-black ${statusStyles[item.status]}`}>{statusLabels[item.status]}</span></div><div className="mt-1 text-xs text-slate-500">{item.department} · {item.category}</div></div>
           <div className="grid grid-cols-3 gap-2 text-xs"><div><div className="text-slate-400">On hand</div><strong>{item.quantity} {item.unit}</strong></div><div><div className="text-slate-400">Due by period end</div><strong>{item.incoming} {item.unit}</strong>{item.uncounted_incoming_quantity > 0 && <span className="block text-amber-700">{item.uncounted_incoming_quantity} {item.unit} overdue, undated, or outside period; excluded</span>}</div><div><div className="text-slate-400">Minimum</div><strong>{item.minimum || '—'} {item.minimum ? item.unit : ''}</strong></div></div>
           <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">{item.status === 'setup' ? <><CircleHelp size={15} className="mr-1 inline text-amber-600"/>Set minimum, target and pack size to calculate a suggestion.</> : item.status === 'okay' ? `Projected balance ${item.projected.toFixed(1)} ${item.unit}; target ${item.target} ${item.unit}. No buy suggested.` : <><span className="font-bold text-slate-800">{item.packs} pack{item.packs === 1 ? '' : 's'} · {item.buy} {item.unit}</span><span className="block mt-1">On hand + incoming − {item.forecast.toFixed(1)} {item.unit} estimated use = {item.projected.toFixed(1)} {item.unit}; target {item.target} {item.unit}. Pack size {item.pack} {item.unit}.</span></>}</div>
-          <div className="flex flex-wrap items-center gap-3 xl:justify-end"><span className="text-sm font-black">KES {Number(item.estimatedCost || 0).toLocaleString()}</span>{item.status !== 'setup' && <label className="flex items-center gap-2 text-xs text-slate-500"><input type="checkbox" checked={!!item.guestDriven} onChange={e => updateRow(item.id,{guestDriven:e.target.checked})}/>Guest-driven</label>}<button onClick={() => setExpandedId(expandedId === item.id ? null : item.id)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100" title="Configure item rule"><ChevronDown size={17}/></button></div>
+          <div className="flex flex-wrap items-center gap-3 xl:justify-end"><span className="text-sm font-black">KES {Number(item.estimatedCost || 0).toLocaleString()}</span><label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><input type="checkbox" checked={!!item.enabled} onChange={e => updatePolicyField(item,{enabled:e.target.checked})}/>Include in reorder</label><label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><input type="checkbox" checked={!!item.guestDriven} onChange={e => updatePolicyField(item,{guestDriven:e.target.checked})}/>Guest-driven</label><button onClick={() => setExpandedId(expandedId === item.id ? null : item.id)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100" title="Configure item rule" aria-label={`Configure ${item.name}`}><ChevronDown size={17}/></button></div>
           {expandedId === item.id && <div className="col-span-full grid gap-3 rounded-xl border border-slate-100 bg-white p-3 sm:grid-cols-3 xl:grid-cols-6">
-            <label className="flex items-center gap-2 text-[11px] font-bold text-slate-500"><input type="checkbox" checked={!!item.enabled} onChange={e => updateRow(item.id,{enabled:e.target.checked})}/>Include in reorder</label>
-            <label className="flex items-center gap-2 text-[11px] font-bold text-slate-500"><input type="checkbox" checked={!!item.guestDriven} onChange={e => updateRow(item.id,{guestDriven:e.target.checked})}/>Guest-driven</label>
             <label className="text-[11px] font-bold text-slate-500">Minimum<input className="input-field mt-1 h-10" type="number" min="0" value={item.minimum} onChange={e => updateRow(item.id,{minimum:Number(e.target.value)})}/></label>
             <label className="text-[11px] font-bold text-slate-500">Target<input className="input-field mt-1 h-10" type="number" min="0" value={item.target} onChange={e => updateRow(item.id,{target:Number(e.target.value)})}/></label>
             <label className="text-[11px] font-bold text-slate-500">Supplier pack size<input className="input-field mt-1 h-10" type="number" min="0.001" step="0.001" value={item.pack} onChange={e => updateRow(item.id,{pack:Number(e.target.value)})}/></label>
@@ -267,6 +277,5 @@ export default function ReorderPlanning({ preview = false }) {
       </div>}
       <footer className="flex flex-col gap-2 border-t border-slate-100 bg-slate-50 p-4 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between"><span><AlertTriangle size={14} className="mr-1 inline text-amber-600"/>“Below minimum” is a stock alert. “Projected shortage” includes expected use before delivery.</span><span className="font-bold">Draft estimate · KES {totalCost.toLocaleString()}</span></footer>
     </section>
-    <p className="flex gap-2 text-xs text-slate-400"><Sparkles size={15}/>No AI is used here. Quantities are calculated by transparent rules and must be reviewed before an order is made.</p>
   </div>;
 }

@@ -1151,7 +1151,7 @@ router.get('/reorder-drafts/inventory-picker', async (req, res) => {
     res.json({ results: await getInventoryPickerItems(req.query.search) });
   } catch (err) {
     console.error('[Reorder Inventory Picker Error]', err);
-    res.status(500).json({ error: 'Could not search inventory.' });
+    res.status(503).json({ error: 'Could not search inventory. Check that each department inventory table and its required columns are present; use the database check script and backend log for the specific missing object.' });
   }
 });
 
