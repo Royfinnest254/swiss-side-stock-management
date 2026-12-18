@@ -2,7 +2,7 @@ import { NavLink } from 'react-router-dom';
 import { 
   LayoutDashboard, CookingPot, Flower2, ShoppingBag, 
   Dumbbell, Truck, WashingMachine, BarChart3, ListChecks, 
-  Users, Trash2, ClipboardList, Home, X, Folder, Settings, Activity
+  Users, Trash2, ClipboardList, Home, X, Folder, Settings, Activity, ShoppingCart
 } from 'lucide-react';
 
 const MENU_ITEMS = [
@@ -15,6 +15,7 @@ const MENU_ITEMS = [
   { label: 'Laundry', path: '/laundry', icon: WashingMachine },
   { label: 'Accommodation', path: '/accommodation', icon: Home },
   { label: 'Needs', path: '/needs', icon: ClipboardList },
+  { label: 'Stock Planning', path: '/stock-planning', icon: ShoppingCart },
   { label: 'General Supplies', path: '/general-supplies', icon: Folder },
   { label: 'Usage Tracking', path: '/usage-tracking', icon: Activity },
   { label: 'Reports', path: '/reports', icon: BarChart3 },
@@ -27,8 +28,8 @@ const ADMIN_ITEMS = [
   { label: 'Audit Logs', path: '/admin/logs', icon: ClipboardList },
 ];
 
-export default function Sidebar({ setSidebarOpen, isMobile }) {
-  const role = localStorage.getItem('swiss_side_role');
+export default function Sidebar({ setSidebarOpen, isMobile, preview = false, onPreviewNavigate, activePreview }) {
+  const role = preview ? 'admin' : localStorage.getItem('swiss_side_role');
 
   const navItemClass = ({ isActive }) => `
     flex items-center gap-2.5 px-4 h-[48px] transition-all duration-300 rounded-xl group relative
@@ -71,16 +72,19 @@ export default function Sidebar({ setSidebarOpen, isMobile }) {
         
         {MENU_ITEMS.map((item) => (
           <div key={item.path} className="relative group">
-            <NavLink
-              to={item.path}
-              className={navItemClass}
-              onClick={() => isMobile && setSidebarOpen(false)}
-            >
+            {preview ? (() => {
+              const target = item.path === '/dashboard' ? 'dashboard' : item.path === '/stock-planning' ? 'reorder' : item.path.slice(1);
+              const active = activePreview === target;
+              return <button type="button" className={`${navItemClass({ isActive: active })} w-full text-left`} onClick={() => { onPreviewNavigate(target); if (isMobile) setSidebarOpen(false); }}>
               <item.icon size={18} className="flex-shrink-0" />
               <span className={`text-[13px] font-bold uppercase tracking-wide ${isMobile ? 'block' : 'hidden lg:block'}`}>
                 {item.label}
               </span>
-            </NavLink>
+              </button>;
+            })() : <NavLink to={item.path} className={navItemClass} onClick={() => isMobile && setSidebarOpen(false)}>
+              <item.icon size={18} className="flex-shrink-0" />
+              <span className={`text-[13px] font-bold uppercase tracking-wide ${isMobile ? 'block' : 'hidden lg:block'}`}>{item.label}</span>
+            </NavLink>}
           </div>
         ))}
 
@@ -106,16 +110,15 @@ export default function Sidebar({ setSidebarOpen, isMobile }) {
             </div>
             {ADMIN_ITEMS.map((item) => (
               <div key={item.path} className="relative group">
-                <NavLink
-                  to={item.path}
-                  className={navItemClass}
-                  onClick={() => isMobile && setSidebarOpen(false)}
-                >
+                {preview ? <button type="button" className={`${navItemClass({ isActive: activePreview === 'system' })} w-full text-left`} onClick={() => { onPreviewNavigate('system'); if (isMobile) setSidebarOpen(false); }}>
+                  <item.icon size={18} className="flex-shrink-0" />
+                  <span className={`text-[13px] font-bold uppercase tracking-wide ${isMobile ? 'block' : 'hidden lg:block'}`}>{item.label}</span>
+                </button> : <NavLink to={item.path} className={navItemClass} onClick={() => isMobile && setSidebarOpen(false)}>
                   <item.icon size={18} className="flex-shrink-0" />
                   <span className={`text-[13px] font-bold uppercase tracking-wide ${isMobile ? 'block' : 'hidden lg:block'}`}>
                     {item.label}
                   </span>
-                </NavLink>
+                </NavLink>}
               </div>
             ))}
           </div>

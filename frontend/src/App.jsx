@@ -26,6 +26,8 @@ const ResetPassword = lazy(() => import('./pages/ResetPassword'));
 const Initialize = lazy(() => import('./pages/Initialize'));
 const Settings = lazy(() => import('./pages/Settings'));
 const UsageTracking = lazy(() => import('./pages/UsageTracking'));
+const ReorderPlanning = lazy(() => import('./pages/ReorderPlanning'));
+const SystemPreview = lazy(() => import('./pages/SystemPreview'));
 
 // A sleek, premium loader component matching the terracotta branding
 function SuspenseFallback() {
@@ -69,6 +71,8 @@ export default function App() {
   return (
     <Suspense fallback={<SuspenseFallback />}>
       <Routes>
+        {import.meta.env.DEV && <Route path="/preview/reorder" element={<ErrorBoundary><ReorderPlanning preview /></ErrorBoundary>} />}
+        {import.meta.env.DEV && <Route path="/preview/system" element={<ErrorBoundary><SystemPreview /></ErrorBoundary>} />}
         <Route path="/login" element={<Login />} />
         <Route path="/initialize" element={<Initialize />} />
         <Route path="/reset-password" element={<ResetPassword />} />
@@ -87,6 +91,7 @@ export default function App() {
           <Route path="accommodation/:propertyId" element={<ErrorBoundary><Accommodation /></ErrorBoundary>} />
           <Route path="accommodation/:propertyId/:houseId" element={<ErrorBoundary><Accommodation /></ErrorBoundary>} />
           <Route path="needs" element={<ErrorBoundary><Needs /></ErrorBoundary>} />
+          <Route path="stock-planning" element={<ErrorBoundary><ReorderPlanning /></ErrorBoundary>} />
           <Route path="general-supplies" element={<ErrorBoundary><GeneralSupplies /></ErrorBoundary>} />
           <Route path="reports" element={<ErrorBoundary><Reports /></ErrorBoundary>} />
           <Route path="usage-tracking" element={<ErrorBoundary><UsageTracking /></ErrorBoundary>} />
