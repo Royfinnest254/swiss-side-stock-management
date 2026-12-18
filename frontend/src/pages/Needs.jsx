@@ -1042,26 +1042,26 @@ export default function Needs() {
             </div>
           ) : (
           <>
-          <div className="rounded-[28px] border border-[#E8DED9] bg-[#FFFCFA] p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-5">
-            <div>
+          <div className="grid min-w-0 grid-cols-1 gap-6 rounded-[28px] border border-[#E8DED9] bg-[#FFFCFA] p-5 sm:p-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-center lg:p-8">
+            <div className="min-w-0">
               <span className="text-[10px] font-black uppercase tracking-[0.25em] text-[#A0604E]">Separate from manual shopping lists</span>
-              <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
-                <button type="button" onClick={() => fetchReorderDraft()} className="inline-flex items-center gap-1 self-start text-xs font-bold text-[#A0604E]"><ArrowLeft size={15} /> All drafts</button>
-                <input aria-label="Draft name" className="input-field max-w-xl font-bold" maxLength={255} value={reorderList?.name || ''} onChange={event => setReorderList(prev => ({ ...prev, name: event.target.value }))} />
-                <button type="button" onClick={saveReorderDraftName} className="btn-secondary h-10 shrink-0">Save name</button>
+              <div className="mt-3 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[auto_minmax(8rem,1fr)_auto] sm:items-center">
+                <button type="button" onClick={() => fetchReorderDraft()} className="inline-flex h-11 items-center gap-1 justify-self-start whitespace-nowrap text-xs font-bold text-[#A0604E]"><ArrowLeft size={15} /> All drafts</button>
+                <input aria-label="Draft name" placeholder="Name this draft" className="input-field min-w-0 font-bold" maxLength={255} value={reorderList?.name || ''} onChange={event => setReorderList(prev => ({ ...prev, name: event.target.value }))} />
+                <button type="button" onClick={saveReorderDraftName} className="btn-secondary inline-flex h-11 items-center justify-center whitespace-nowrap px-5">Save name</button>
               </div>
               <p className="mt-2 max-w-2xl text-sm text-slate-600">Review system suggestions, add registered items from any department, or add a one-time custom line. Refresh affects only this draft and preserves your edits and exclusions.</p>
               {reorderList?.last_synced_at && <p className="mt-2 text-xs text-slate-400">Last synced {new Date(reorderList.last_synced_at).toLocaleString()}</p>}
             </div>
-            <div className="flex flex-wrap gap-2 shrink-0">
-              <button onClick={openInventoryPicker} className="btn-secondary h-12 px-5"><Package size={15} /> Add inventory</button>
-              <button onClick={handleShareReorderWhatsApp} disabled={!reorderList?.items?.some(item => Number(item.is_included) !== 0 && !item.purchased)} className="h-12 px-5 rounded-xl bg-[#25D366] text-white text-[10px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-[#1DB954] transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+              <button type="button" onClick={openInventoryPicker} className="btn-secondary inline-flex h-12 min-w-0 w-full items-center justify-center gap-2 whitespace-normal px-3 text-center leading-tight"><Package size={15} className="shrink-0" /> <span>Add inventory</span></button>
+              <button type="button" onClick={handleShareReorderWhatsApp} disabled={!reorderList?.items?.some(item => Number(item.is_included) !== 0 && !item.purchased)} className="inline-flex h-12 min-w-0 w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-3 text-center text-[10px] font-black uppercase leading-tight tracking-widest text-white transition-all hover:bg-[#1DB954] disabled:cursor-not-allowed disabled:opacity-50">
                 <Share2 size={15} /> Share to WhatsApp
               </button>
-              <button onClick={handleDownloadReorderPDF} disabled={!reorderList?.items?.some(item => Number(item.is_included) !== 0 && !item.purchased)} className="h-12 px-5 rounded-xl bg-white text-[#1A1A1A] border border-[#E5E7EB] text-[10px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-[#F9FAFB] transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+              <button type="button" onClick={handleDownloadReorderPDF} disabled={!reorderList?.items?.some(item => Number(item.is_included) !== 0 && !item.purchased)} className="inline-flex h-12 min-w-0 w-full items-center justify-center gap-2 rounded-xl border border-[#E5E7EB] bg-white px-3 text-center text-[10px] font-black uppercase leading-tight tracking-widest text-[#1A1A1A] transition-all hover:bg-[#F9FAFB] disabled:cursor-not-allowed disabled:opacity-50">
                 <FileText size={15} /> Download PDF
               </button>
-              <button onClick={refreshReorderDraft} disabled={reorderRefreshing} className="btn-primary h-12 px-5 shadow-premium disabled:opacity-60">
+              <button type="button" onClick={refreshReorderDraft} disabled={reorderRefreshing} className="btn-primary inline-flex h-12 min-w-0 w-full items-center justify-center gap-2 px-3 text-center leading-tight shadow-premium disabled:opacity-60">
                 {reorderRefreshing ? <Loader2 size={16} className="animate-spin" /> : <ShoppingCart size={16} />}
                 {reorderRefreshing ? 'SYNCING…' : 'SYNC INVENTORY'}
               </button>

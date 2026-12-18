@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Camera, Check, ChevronDown, CircleHelp, FileUp, RefreshCw, Search, Settings2, ShoppingCart, Sparkles, TrendingDown } from 'lucide-react';
+import { AlertTriangle, Camera, Check, ChevronDown, CircleHelp, FileUp, RefreshCw, Search, Settings2, ShoppingCart, Sparkles, TrendingDown, X } from 'lucide-react';
 import api from '../lib/api';
 
 const demoRows = [
@@ -29,6 +29,8 @@ const statusStyles = {
   setup: 'bg-slate-100 text-slate-600 border-slate-200'
 };
 const statusLabels = { low: 'Below minimum', risk: 'Shortage projected', watch: 'Buy to target', okay: 'No buy', setup: 'Setup needed' };
+const MAX_RECEIPT_PHOTOS = 4;
+const MAX_RECEIPT_PHOTO_BYTES = 5 * 1024 * 1024;
 
 export default function ReorderPlanning({ preview = false }) {
   const [rows, setRows] = useState(preview ? demoRows : []);
@@ -43,7 +45,9 @@ export default function ReorderPlanning({ preview = false }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(preview ? 'Preview data — no database changes are being made.' : '');
   const [expandedId, setExpandedId] = useState(null);
-  const [receiptFile, setReceiptFile] = useState(null);
+  const [receiptFiles, setReceiptFiles] = useState([]);
+  const [receiptFolder, setReceiptFolder] = useState('');
+  const [receiptFolderFilter, setReceiptFolderFilter] = useState('__all__');
   const [receiptDraft, setReceiptDraft] = useState(null);
   const [receiptBusy, setReceiptBusy] = useState(false);
   const [receiptId, setReceiptId] = useState(null);
@@ -86,13 +90,22 @@ export default function ReorderPlanning({ preview = false }) {
       setReceiptStatus(receipt.status);
       setReceiptMetadataSaved(!!receipt.metadata_reviewed);
       setReceiptLines(result.lines || []);
-      setReceiptDraft({ supplier_name: receipt.supplier_name, receipt_number: receipt.receipt_number, purchase_date: receipt.purchase_date?.slice?.(0, 10) || receipt.purchase_date, currency: receipt.currency, subtotal: receipt.subtotal, tax: receipt.tax, total: receipt.total });
+      setReceiptFolder(receipt.folder_name || '');
+      setReceiptDraft({ receipt_title: receipt.receipt_title || `${receipt.supplier_name || 'Receipt'} · ${receipt.receipt_number || receipt.purchase_date || `#${receipt.id}`}`, folder_name: receipt.folder_name || '', supplier_name: receipt.supplier_name, receipt_number: receipt.receipt_number, purchase_date: receipt.purchase_date?.slice?.(0, 10) || receipt.purchase_date, currency: receipt.currency, subtotal: receipt.subtotal, tax: receipt.tax, total: receipt.total });
       setReceiptMatches(Object.fromEntries((result.lines || []).map(line => [line.id, { query: line.extracted_name, source_table: line.source_table || '', inventory_item_id: line.inventory_item_id || '', accepted_quantity: line.accepted_quantity || '', accepted_unit: line.accepted_unit || '', is_excluded: !!line.is_excluded, saved: !!line.is_excluded || !!line.inventory_item_id, selected_name: line.inventory_item_id ? `Item #${line.inventory_item_id}` : '' }])));
       setNotice(`Receipt draft #${id} reopened for review.`);
     } catch (err) { setNotice(err?.error || 'Could not reopen this receipt draft.'); }
   };
 
   const computed = useMemo(() => rows.map(item => ({ ...item, ...calculate(item, Number(guestNights) || 0) })), [rows, guestNights]);
+  const receiptFolders = [...new Set(savedReceipts.map(receipt => String(receipt.folder_name || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const visibleReceipts = savedReceipts.filter(receipt => receiptFolderFilter === '__all__'
+    || (receiptFolderFilter === '__unfiled__' ? !String(receipt.folder_name || '').trim() : receipt.folder_name === receiptFolderFilter));
+  const receiptsByFolder = visibleReceipts.reduce((groups, receipt) => {
+    const folder = String(receipt.folder_name || '').trim() || 'Unfiled';
+    (groups[folder] ||= []).push(receipt);
+    return groups;
+  }, {});
   const filtered = computed.filter(item => (department === 'All departments' || item.department === department)
     && (filter === 'All items' || (filter === 'Needs attention' && ['low', 'risk'].includes(item.status)) || item.status === filter)
     && `${item.name} ${item.department} ${item.category}`.toLowerCase().includes(search.toLowerCase()));
@@ -148,14 +161,35 @@ export default function ReorderPlanning({ preview = false }) {
     try { const result = await api.post('/stock-planning/drafts', { guest_nights: Number(guestNights), period_label: period, lines: computed }); setNotice(`Reorder draft created in Needs (draft #${result.draft_id}). No stock was changed.`); }
     catch (err) { setNotice(err?.error || 'Could not create draft.'); }
   };
+  const addReceiptFiles = fileList => {
+    const incoming = Array.from(fileList || []);
+    const valid = incoming.filter(file => {
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        setNotice(`${file.name}: choose a JPEG, PNG, or WebP image.`);
+        return false;
+      }
+      if (file.size > MAX_RECEIPT_PHOTO_BYTES) {
+        setNotice(`${file.name}: each receipt photo must be 5 MB or smaller.`);
+        return false;
+      }
+      return true;
+    });
+    setReceiptFiles(current => {
+      const combined = [...current, ...valid];
+      if (combined.length > MAX_RECEIPT_PHOTOS) setNotice(`Use up to ${MAX_RECEIPT_PHOTOS} photos for one receipt. Start a separate scan for another receipt.`);
+      return combined.slice(0, MAX_RECEIPT_PHOTOS);
+    });
+  };
   const extractReceipt = async () => {
-    if (!receiptFile) { setNotice('Choose a JPEG, PNG, or WebP receipt image.'); return; }
+    if (!receiptFiles.length) { setNotice('Choose or take at least one receipt photo.'); return; }
     if (preview) { setNotice('Receipt AI requires the signed-in live API; this preview uses sample data.'); return; }
-    const form = new FormData(); form.append('receipt', receiptFile);
+    const form = new FormData();
+    receiptFiles.forEach(file => form.append('receipts', file));
+    form.append('folder_name', receiptFolder);
     setReceiptBusy(true); setReceiptDraft(null); setReceiptId(null); setReceiptLines([]); setReceiptMatches({}); setReceiptCatalog({});
     try {
       const result = await api.postForm('/stock-planning/ai/receipt-draft', form);
-      setReceiptDraft(result.draft); setReceiptId(result.receipt_id); setReceiptStatus('draft'); setReceiptMetadataSaved(false); setReceiptLines(result.lines || []);
+      setReceiptDraft({ ...result.draft, receipt_title: result.receipt_title || '', folder_name: result.folder_name || '' }); setReceiptFolder(result.folder_name || ''); setReceiptFiles([]); setReceiptId(result.receipt_id); setReceiptStatus('draft'); setReceiptMetadataSaved(false); setReceiptLines(result.lines || []);
       setReceiptMatches(Object.fromEntries((result.lines || []).map(line => [line.id, { query: line.extracted_name, source_table: '', inventory_item_id: '', accepted_quantity: '', accepted_unit: '' }])));
       setNotice('Receipt draft saved. Match each purchased line to the correct department item and confirm stock units before posting.');
       refreshReceiptList();
@@ -184,6 +218,7 @@ export default function ReorderPlanning({ preview = false }) {
       const result = await api.put(`/stock-planning/receipts/${receiptId}/metadata`, receiptDraft);
       setReceiptMetadataSaved(true);
       setNotice(result.warning || 'Receipt details and totals reviewed. An administrator can now post the receipt.');
+      refreshReceiptList();
       if (result.duplicate_receipt_ids?.length) setNotice(`${result.warning} Possible existing receipt IDs: ${result.duplicate_receipt_ids.join(', ')}.`);
     } catch (err) { setNotice(err?.error || 'Match and save all receipt lines before confirming the totals.'); }
   };
@@ -193,6 +228,11 @@ export default function ReorderPlanning({ preview = false }) {
     try { const result = await api.post(`/stock-planning/receipts/${receiptId}/post`, {}); setNotice(result.message || 'Receipt posted.'); setReceiptStatus('posted'); refreshReceiptList(); }
     catch (err) { setNotice(err?.error || 'Could not post receipt.'); }
     finally { setReceiptPosting(false); }
+  };
+  const updateReceiptDraftField = (key, value) => {
+    setReceiptDraft(current => ({ ...current, [key]: value }));
+    if (key === 'folder_name') setReceiptFolder(value);
+    setReceiptMetadataSaved(false);
   };
 
   return <div className="space-y-6 pb-10">
@@ -205,20 +245,42 @@ export default function ReorderPlanning({ preview = false }) {
 
     <section className="system-card p-5 md:p-7">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h2 className="text-lg font-black">Receipt scan</h2><p className="mt-1 max-w-3xl text-sm text-slate-500">Scan or choose a receipt photo, then match the extracted lines to inventory.</p></div>
+        <div><h2 className="text-lg font-black">Receipt scan</h2><p className="mt-1 max-w-3xl text-sm text-slate-500">Add up to four photos of the same receipt. Choose several images or take photos one at a time, then review every extracted line before posting.</p></div>
       </div>
-      <input ref={receiptFileInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => { setReceiptFile(e.target.files?.[0] || null); setReceiptDraft(null); setReceiptId(null); setReceiptLines([]); }}/>
-      <input ref={receiptCameraInput} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={e => { setReceiptFile(e.target.files?.[0] || null); setReceiptDraft(null); setReceiptId(null); setReceiptLines([]); }}/>
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => receiptCameraInput.current?.click()} disabled={preview} className="btn-secondary inline-flex items-center gap-2 disabled:opacity-50"><Camera size={16}/>Take photo</button>
-        <button type="button" onClick={() => receiptFileInput.current?.click()} disabled={preview} className="btn-secondary inline-flex items-center gap-2 disabled:opacity-50"><FileUp size={16}/>Choose photo</button>
-        {receiptFile && <span className="min-w-0 break-all text-xs text-slate-500">{receiptFile.name} · max 7 MB</span>}
-        <button onClick={extractReceipt} disabled={receiptBusy || preview || !receiptFile} className="btn-primary inline-flex items-center gap-2 disabled:opacity-50"><Sparkles size={16}/>{receiptBusy ? 'Reading…' : 'Scan receipt'}</button>
+      <input ref={receiptFileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={e => { addReceiptFiles(e.target.files); e.target.value = ''; }}/>
+      <input ref={receiptCameraInput} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={e => { addReceiptFiles(e.target.files); e.target.value = ''; }}/>
+      <div className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
+        <label className="min-w-0 text-xs font-bold text-slate-600">Receipt folder
+          <input className="input-field mt-1 h-11" list="receipt-folder-options" maxLength={80} value={receiptFolder} onChange={e => setReceiptFolder(e.target.value)} placeholder="Type a folder or choose one" />
+          <span className="mt-1 block font-normal text-slate-400">Use an existing folder or type a new one, such as Kitchen or Spa.</span>
+        </label>
+        <datalist id="receipt-folder-options">{receiptFolders.map(folder => <option key={folder} value={folder}/>)}</datalist>
       </div>
-      {savedReceipts.some(receipt => receipt.status === 'draft') && <div className="mt-4 rounded-xl bg-slate-50 p-4"><strong className="text-sm">Saved receipt drafts</strong><div className="mt-2 flex flex-wrap gap-2">{savedReceipts.filter(receipt => receipt.status === 'draft').map(receipt => <button key={receipt.id} type="button" className="rounded-lg border bg-white px-3 py-2 text-left text-xs" onClick={() => openSavedReceipt(receipt.id)}>#{receipt.id} · {receipt.supplier_name || 'Unknown supplier'} {receipt.receipt_number || ''} · {receipt.total ?? 'total unclear'} {receipt.currency || ''} · Reopen</button>)}</div></div>}
+      <div className="mt-3 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
+        <button type="button" onClick={() => receiptCameraInput.current?.click()} disabled={preview || receiptFiles.length >= MAX_RECEIPT_PHOTOS} className="btn-secondary inline-flex h-11 w-full items-center justify-center gap-2 px-4 disabled:opacity-50"><Camera size={16}/>Add camera photo</button>
+        <button type="button" onClick={() => receiptFileInput.current?.click()} disabled={preview || receiptFiles.length >= MAX_RECEIPT_PHOTOS} className="btn-secondary inline-flex h-11 w-full items-center justify-center gap-2 px-4 disabled:opacity-50"><FileUp size={16}/>Choose photos</button>
+        <button type="button" onClick={extractReceipt} disabled={receiptBusy || preview || !receiptFiles.length} className="btn-primary inline-flex h-11 w-full items-center justify-center gap-2 px-4 disabled:opacity-50"><Sparkles size={16}/>{receiptBusy ? 'Reading photos…' : 'Scan receipt'}</button>
+      </div>
+      {receiptFiles.length > 0 && <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><strong className="text-xs text-slate-700">{receiptFiles.length} of {MAX_RECEIPT_PHOTOS} photos selected</strong><span className="text-xs text-slate-500">One receipt per scan · 5 MB max each</span></div>
+        <ul className="grid min-w-0 gap-2 sm:grid-cols-2">{receiptFiles.map((file, index) => <li key={`${file.name}-${file.lastModified}-${index}`} className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs"><span className="min-w-0 truncate text-slate-700">Photo {index + 1}: {file.name} · {(file.size / (1024 * 1024)).toFixed(1)} MB</span><button type="button" onClick={() => setReceiptFiles(current => current.filter((_, fileIndex) => fileIndex !== index))} aria-label={`Remove photo ${index + 1}`} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-red-50 hover:text-red-600"><X size={15}/></button></li>)}</ul>
+      </div>}
+      {savedReceipts.length > 0 && <div className="mt-5 rounded-xl bg-slate-50 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><strong className="text-sm">Saved receipts</strong><p className="mt-1 text-xs text-slate-500">Receipts are grouped by folder. Open any record to review its details.</p></div>
+          <select aria-label="Filter receipts by folder" className="input-field h-10 w-full sm:w-auto" value={receiptFolderFilter} onChange={e => setReceiptFolderFilter(e.target.value)}><option value="__all__">All folders</option><option value="__unfiled__">Unfiled</option>{receiptFolders.map(folder => <option key={folder} value={folder}>{folder}</option>)}</select>
+        </div>
+        <div className="mt-4 space-y-4">{Object.entries(receiptsByFolder).map(([folder, receipts]) => <section key={folder} className="min-w-0">
+          <h3 className="mb-2 text-xs font-black uppercase tracking-wider text-slate-500">{folder} <span className="font-semibold normal-case tracking-normal">· {receipts.length}</span></h3>
+          <div className="grid min-w-0 gap-2 md:grid-cols-2 xl:grid-cols-3">{receipts.map(receipt => <button key={receipt.id} type="button" className="min-w-0 rounded-lg border border-slate-200 bg-white p-3 text-left transition hover:border-[#A0604E] hover:bg-orange-50/40" onClick={() => openSavedReceipt(receipt.id)}>
+            <span className="block truncate text-sm font-bold text-slate-800">{receipt.receipt_title || `${receipt.supplier_name || 'Receipt'} · ${receipt.receipt_number || receipt.purchase_date || `#${receipt.id}`}`}</span>
+            <span className="mt-1 block truncate text-xs text-slate-500">{receipt.supplier_name || 'Supplier unclear'} · {receipt.purchase_date || 'Date unclear'}</span>
+            <span className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs"><span className="font-semibold text-slate-700">{receipt.currency || ''} {receipt.total ?? 'Total unclear'}</span><span className="rounded-full bg-slate-100 px-2 py-1 font-bold uppercase text-slate-500">{receipt.status}</span></span>
+          </button>)}</div>
+        </section>)}</div>
+      </div>}
       {receiptDraft && <div className="mt-5 overflow-hidden rounded-xl border border-slate-200">
-        <div className="flex flex-wrap justify-between gap-2 bg-slate-50 p-4 text-sm"><strong>{receiptDraft.supplier_name || 'Supplier not identified'} {receiptDraft.receipt_number ? `· Receipt ${receiptDraft.receipt_number}` : ''} · Receipt #{receiptId} · {receiptStatus}</strong><span>{receiptDraft.purchase_date || 'Date unclear'} · {receiptDraft.currency || 'Currency unclear'} {receiptDraft.total ?? 'Total unclear'}</span></div>
-        {receiptStatus === 'draft' && <div className="grid gap-3 border-b p-4 sm:grid-cols-3 lg:grid-cols-6">{[['supplier_name','Supplier'],['receipt_number','Receipt number'],['purchase_date','Purchase date'],['currency','Currency'],['subtotal','Subtotal'],['tax','Tax'],['total','Total']].map(([key,label]) => <label key={key} className="text-xs font-bold text-slate-600">{label}<input className="input-field mt-1 h-10" type={key === 'purchase_date' ? 'date' : ['subtotal','tax','total'].includes(key) ? 'number' : 'text'} min={['subtotal','tax','total'].includes(key) ? '0' : undefined} step={['subtotal','tax','total'].includes(key) ? '0.01' : undefined} value={receiptDraft[key] ?? ''} onChange={e => { setReceiptDraft(current => ({ ...current, [key]: e.target.value })); setReceiptMetadataSaved(false); }}/></label>)}<div className="flex items-end"><button type="button" onClick={saveReceiptMetadata} className="btn-secondary w-full">Confirm receipt details</button></div></div>}
+        <div className="flex min-w-0 flex-wrap justify-between gap-2 bg-slate-50 p-4 text-sm"><strong className="min-w-0 break-words">{receiptDraft.receipt_title || receiptDraft.supplier_name || 'Receipt'} · Receipt #{receiptId} · {receiptStatus}</strong><span>{receiptDraft.purchase_date || 'Date unclear'} · {receiptDraft.currency || 'Currency unclear'} {receiptDraft.total ?? 'Total unclear'}</span></div>
+        {receiptStatus === 'draft' && <div className="grid min-w-0 gap-3 border-b p-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">{[['receipt_title','Short receipt name'],['folder_name','Folder'],['supplier_name','Supplier'],['receipt_number','Receipt number'],['purchase_date','Purchase date'],['currency','Currency'],['subtotal','Subtotal'],['tax','Tax'],['total','Total']].map(([key,label]) => <label key={key} className="min-w-0 text-xs font-bold text-slate-600">{label}<input className="input-field mt-1 h-10 min-w-0" list={key === 'folder_name' ? 'receipt-folder-options' : undefined} required={key === 'receipt_title'} maxLength={key === 'receipt_title' ? 120 : key === 'folder_name' ? 80 : undefined} type={key === 'purchase_date' ? 'date' : ['subtotal','tax','total'].includes(key) ? 'number' : 'text'} min={['subtotal','tax','total'].includes(key) ? '0' : undefined} step={['subtotal','tax','total'].includes(key) ? '0.01' : undefined} value={receiptDraft[key] ?? ''} onChange={e => updateReceiptDraftField(key, e.target.value)}/></label>)}<div className="flex min-w-0 items-end"><button type="button" onClick={saveReceiptMetadata} className="btn-secondary inline-flex h-11 w-full items-center justify-center px-3 text-center leading-tight">Confirm receipt details</button></div></div>}
         <div className="space-y-4 p-4">{receiptLines.map(line => { const match = receiptMatches[line.id] || {}; const chosen = receiptCatalog[line.id]?.find(item => item.source_table === match.source_table && String(item.id) === String(match.inventory_item_id)); return <article key={line.id} className="rounded-xl border border-slate-200 p-4">
           <div className="flex flex-wrap justify-between gap-3"><div><strong>{line.extracted_name || 'Unclear item'}</strong><p className="text-xs text-slate-500">Receipt says: {line.extracted_quantity ?? '—'} {line.extracted_unit || ''} · unit price {line.unit_price ?? '—'} · line total {line.line_total ?? '—'}</p><p className="text-xs text-slate-400">{line.raw_text} · extraction confidence {Math.round(Number(line.confidence || 0) * 100)}% (an estimate)</p></div><span className="h-fit rounded-full bg-amber-50 px-2 py-1 text-xs font-bold text-amber-800">{match.saved ? 'Review saved' : 'Needs staff review'}</span></div>
           {receiptStatus === 'draft' && <div className="mt-3 grid gap-2 md:grid-cols-[1fr_auto]"><div className="flex gap-2"><input className="input-field h-10" value={match.query ?? line.extracted_name} placeholder="Search registered inventory" disabled={!!match.is_excluded} onChange={e => setReceiptMatches(current => ({ ...current, [line.id]: { ...current[line.id], query: e.target.value, saved: false } }))}/><button className="btn-secondary" type="button" onClick={() => searchReceiptCatalog(line)} disabled={!!match.is_excluded}>Find item</button></div><label className="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={!!match.is_excluded} onChange={e => setReceiptMatches(current => ({ ...current, [line.id]: { ...current[line.id], is_excluded: e.target.checked, saved: false } }))}/>Exclude (not stocked)</label></div>}

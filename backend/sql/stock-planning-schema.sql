@@ -97,6 +97,8 @@ CREATE TABLE IF NOT EXISTS inventory_receipts (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   supplier_name VARCHAR(180) NULL,
   receipt_number VARCHAR(120) NULL,
+  receipt_title VARCHAR(120) NULL,
+  folder_name VARCHAR(80) NULL,
   purchase_date DATE NULL,
   currency VARCHAR(12) NULL,
   subtotal DECIMAL(14,2) NULL,
@@ -110,6 +112,7 @@ CREATE TABLE IF NOT EXISTS inventory_receipts (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY ix_inventory_receipts_supplier_ref (supplier_name, receipt_number),
+  KEY ix_inventory_receipts_folder_created (folder_name, created_at),
   KEY ix_inventory_receipts_status_date (status, purchase_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

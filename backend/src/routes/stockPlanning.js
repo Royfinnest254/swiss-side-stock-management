@@ -8,7 +8,7 @@ router.use(requireAuth, requireStaff);
 
 const receiptUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 7 * 1024 * 1024, files: 1 },
+  limits: { fileSize: 5 * 1024 * 1024, files: 4 },
   fileFilter: (_req, file, callback) => {
     const allowed = ['image/jpeg', 'image/png', 'image/webp'];
     callback(allowed.includes(file.mimetype) ? null : new Error('Upload a JPEG, PNG, or WebP receipt image.'), allowed.includes(file.mimetype));
@@ -16,14 +16,14 @@ const receiptUpload = multer({
 });
 const receiptAiLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false, message: { error: 'Receipt AI usage limit reached. Try again later.' } });
 
-router.post('/ai/receipt-draft', receiptAiLimiter, (req, res, next) => receiptUpload.single('receipt')(req, res, err => {
+router.post('/ai/receipt-draft', receiptAiLimiter, (req, res, next) => receiptUpload.array('receipts', 4)(req, res, err => {
   if (err) return res.status(400).json({ error: err.message || 'Could not read receipt image.' });
   next();
 }), async (req, res) => {
   if (!process.env.DEEPSEEK_API_KEY) return res.status(503).json({ error: 'DeepSeek is not configured. Add DEEPSEEK_API_KEY to the Node.js app environment or to .env beside app.js, then restart the backend.' });
-  if (!req.file) return res.status(400).json({ error: 'Choose a receipt image first.' });
+  if (!req.files?.length) return res.status(400).json({ error: 'Choose at least one receipt photo.' });
   try {
-    const imageUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
+    const imageParts = req.files.map(file => ({ type: 'image_url', image_url: { url: `data:${file.mimetype};base64,${file.buffer.toString('base64')}`, detail: 'high' } }));
     const response = await fetch(`${process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com'}/chat/completions`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`, 'Content-Type': 'application/json' },
@@ -35,10 +35,10 @@ router.post('/ai/receipt-draft', receiptAiLimiter, (req, res, next) => receiptUp
         max_tokens: 2500,
         response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: 'Read a supplier receipt image and return JSON only. Extract only lines that appear to be purchased goods. Never invent missing values. For unclear values use null and mark needs_review true. Do not infer inventory adjustments. Schema: {"supplier_name":string|null,"receipt_number":string|null,"purchase_date":"YYYY-MM-DD"|null,"currency":string|null,"items":[{"item_name":string,"quantity":number|null,"unit":string|null,"unit_price":number|null,"line_total":number|null,"confidence":number,"needs_review":boolean,"raw_text":string}],"subtotal":number|null,"tax":number|null,"total":number|null,"notes":string[]}. Quantities must be the purchased quantity; preserve pack descriptions in unit where needed.' },
+          { role: 'system', content: 'Read the supplied photos as pages or angles of ONE supplier receipt, in upload order, and return JSON only. Do not combine separate receipts; the staff member must submit each separate receipt as its own draft. Merge continuation pages, and do not double-count lines that are repeated across overlapping photos. Extract only lines that appear to be purchased goods. Never invent missing values. For unclear values use null and mark needs_review true. Do not infer inventory adjustments. Schema: {"supplier_name":string|null,"receipt_number":string|null,"purchase_date":"YYYY-MM-DD"|null,"currency":string|null,"items":[{"item_name":string,"quantity":number|null,"unit":string|null,"unit_price":number|null,"line_total":number|null,"confidence":number,"needs_review":boolean,"raw_text":string}],"subtotal":number|null,"tax":number|null,"total":number|null,"notes":string[]}. Quantities must be the purchased quantity; preserve pack descriptions in unit where needed.' },
           { role: 'user', content: [
-            { type: 'text', text: 'Extract the receipt into the requested JSON draft. This data will be checked by a staff member before any inventory is changed.' },
-            { type: 'image_url', image_url: { url: imageUrl, detail: 'high' } },
+            { type: 'text', text: `Extract this single receipt from ${imageParts.length} ordered photo(s) into the requested JSON draft. This data will be checked by a staff member before any inventory is changed.` },
+            ...imageParts,
           ] },
         ],
       }),
@@ -63,14 +63,18 @@ router.post('/ai/receipt-draft', receiptAiLimiter, (req, res, next) => receiptUp
       needs_review: Boolean(line.needs_review) || !line.item_name || !(Number(line.quantity) > 0),
       raw_text: String(line.raw_text || '').slice(0, 250),
     }));
+    const supplierForTitle = String(draft.supplier_name || '').trim().slice(0, 48);
+    const referenceForTitle = String(draft.receipt_number || draft.purchase_date || new Date().toISOString().slice(0, 10)).trim().slice(0, 28);
+    const receiptTitle = `${supplierForTitle || 'Receipt'} · ${referenceForTitle}`.slice(0, 120);
+    const folderName = String(req.body.folder_name || '').trim().slice(0, 80) || null;
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
       const [receiptResult] = await connection.query(
         `INSERT INTO inventory_receipts
-          (supplier_name, receipt_number, purchase_date, currency, subtotal, tax, total, extraction_model, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [draft.supplier_name || null, draft.receipt_number || null, draft.purchase_date || null,
+          (supplier_name, receipt_number, receipt_title, folder_name, purchase_date, currency, subtotal, tax, total, extraction_model, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [draft.supplier_name || null, draft.receipt_number || null, receiptTitle, folderName, draft.purchase_date || null,
           draft.currency || null, draft.subtotal, draft.tax, draft.total,
           payload.model || process.env.DEEPSEEK_MODEL || 'deepseek-flash', req.user.id]
       );
@@ -88,7 +92,7 @@ router.post('/ai/receipt-draft', receiptAiLimiter, (req, res, next) => receiptUp
           raw_text: line.raw_text, confidence: line.confidence });
       }
       await connection.commit();
-      res.json({ receipt_id: receiptResult.insertId, lines: savedLines, draft, model: payload.model || process.env.DEEPSEEK_MODEL || 'deepseek-flash', usage: payload.usage || null, inventory_updated: false });
+      res.json({ receipt_id: receiptResult.insertId, receipt_title: receiptTitle, folder_name: folderName, lines: savedLines, draft, model: payload.model || process.env.DEEPSEEK_MODEL || 'deepseek-flash', usage: payload.usage || null, inventory_updated: false });
     } catch (error) {
       await connection.rollback();
       throw error;
@@ -131,7 +135,7 @@ router.get('/receipt-catalog', async (req, res) => {
 
 router.get('/receipts', async (_req, res) => {
   try {
-    const [receipts] = await pool.query("SELECT id, supplier_name, receipt_number, purchase_date, total, currency, status, created_at FROM inventory_receipts ORDER BY created_at DESC LIMIT 20");
+    const [receipts] = await pool.query("SELECT id, supplier_name, receipt_number, receipt_title, folder_name, purchase_date, total, currency, status, created_at FROM inventory_receipts ORDER BY folder_name, created_at DESC, id DESC LIMIT 200");
     res.json({ receipts });
   } catch (err) {
     console.error('[Receipt drafts list]', err.message);
@@ -153,6 +157,8 @@ router.get('/receipts/:id', async (req, res) => {
 
 router.put('/receipts/:id/metadata', async (req, res) => {
   const clean = value => value == null || value === '' ? null : String(value).trim();
+  const title = clean(req.body.receipt_title)?.slice(0, 120) || null;
+  const folder = clean(req.body.folder_name)?.slice(0, 80) || null;
   const supplier = clean(req.body.supplier_name)?.slice(0, 180) || null;
   const number = clean(req.body.receipt_number)?.slice(0, 120) || null;
   const currency = clean(req.body.currency)?.slice(0, 12) || null;
@@ -163,6 +169,7 @@ router.put('/receipts/:id/metadata', async (req, res) => {
     return Number.isFinite(value) && value >= 0 ? value : NaN;
   };
   const subtotal = amount('subtotal'); const tax = amount('tax'); const total = amount('total');
+  if (!title) return res.status(400).json({ error: 'Give this receipt a short name before saving.' });
   if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Use a valid purchase date in YYYY-MM-DD format.' });
   if ([subtotal, tax, total].some(Number.isNaN)) return res.status(400).json({ error: 'Receipt totals must be zero or more.' });
   try {
@@ -176,8 +183,8 @@ router.put('/receipts/:id/metadata', async (req, res) => {
         await connection.rollback();
         return res.status(400).json({ error: 'Match every included line to inventory and save its accepted quantity before confirming receipt totals.' });
       }
-      await connection.query('UPDATE inventory_receipts SET supplier_name = ?, receipt_number = ?, purchase_date = ?, currency = ?, subtotal = ?, tax = ?, total = ? WHERE id = ?',
-        [supplier, number, date, currency, subtotal, tax, total, receipt.id]);
+      await connection.query('UPDATE inventory_receipts SET receipt_title = ?, folder_name = ?, supplier_name = ?, receipt_number = ?, purchase_date = ?, currency = ?, subtotal = ?, tax = ?, total = ? WHERE id = ?',
+        [title, folder, supplier, number, date, currency, subtotal, tax, total, receipt.id]);
       await connection.query('DELETE FROM inventory_receipt_reviews WHERE receipt_id = ?', [receipt.id]);
       await connection.query('INSERT INTO inventory_receipt_reviews (receipt_id, reviewed_by) VALUES (?, ?)', [receipt.id, req.user.id]);
       const duplicateWarning = supplier && number ? (await connection.query(
