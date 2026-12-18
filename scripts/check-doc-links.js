@@ -72,4 +72,4 @@ if (failures.length) {
   process.exitCode = 1;
 } else {
   process.stdout.write(`Checked local Markdown links in ${markdownFiles.length} files; no missing targets found.\n`);
-}\n
+}
