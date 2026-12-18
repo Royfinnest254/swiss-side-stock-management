@@ -169,7 +169,8 @@ async function getInventoryPickerItems(searchTerm = '', queryable = pool) {
   const selects = reorderSources.map(([table, department]) => `
     SELECT i.id, CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS name,
       i.quantity, CONVERT(i.unit USING utf8mb4) COLLATE utf8mb4_unicode_ci AS unit,
-      i.unit_price, i.reorder_level, i.reorder_target, i.parent_id, i.item_type,
+      i.unit_price, i.reorder_level, i.reorder_target, i.parent_id,
+      CONVERT(COALESCE(i.item_type, 'stocked') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS item_type,
       CONVERT(parent.name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS group_name,
       CONVERT('${department}' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS department,
       CONVERT('${table}' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS source_table
