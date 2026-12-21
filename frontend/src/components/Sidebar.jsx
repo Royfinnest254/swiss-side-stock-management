@@ -15,7 +15,7 @@ const MENU_ITEMS = [
   { label: 'Laundry', path: '/laundry', icon: WashingMachine },
   { label: 'Accommodation', path: '/accommodation', icon: Home },
   { label: 'Needs', path: '/needs', icon: ClipboardList },
-  { label: 'Stock Planning', path: '/stock-planning', icon: ShoppingCart },
+  { label: 'Weekly Shopping', path: '/stock-planning', icon: ShoppingCart },
   { label: 'General Supplies', path: '/general-supplies', icon: Folder },
   { label: 'Usage Tracking', path: '/usage-tracking', icon: Activity },
   { label: 'Reports', path: '/reports', icon: BarChart3 },

@@ -1,6 +1,7 @@
 -- Swiss Side stock planning tables (standalone schema, not an application migration).
 -- Run this manually against the correct MySQL database after taking a verified backup.
--- This creates only new tables; it does not alter existing department inventory tables.
+-- This creates planning tables and adds planning-only fields; it does not alter
+-- existing department inventory tables.
 
 CREATE TABLE IF NOT EXISTS inventory_planning_policies (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -12,6 +13,7 @@ CREATE TABLE IF NOT EXISTS inventory_planning_policies (
   pack_size DECIMAL(14,3) NOT NULL DEFAULT 1,
   pack_price DECIMAL(14,2) NOT NULL DEFAULT 0,
   guest_driven TINYINT(1) NOT NULL DEFAULT 0,
+  quantity_at_max_occupancy DECIMAL(14,3) NULL,
   use_per_guest_night DECIMAL(14,5) NOT NULL DEFAULT 0,
   updated_by BIGINT UNSIGNED NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -21,10 +23,29 @@ CREATE TABLE IF NOT EXISTS inventory_planning_policies (
   KEY ix_planning_policy_enabled (enabled, source_table)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Upgrade an existing planning table without changing inventory item records.
+-- Select the Swiss Side database before running this script.
+SET @weekly_quantity_column_exists := (
+  SELECT COUNT(*)
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'inventory_planning_policies'
+    AND COLUMN_NAME = 'quantity_at_max_occupancy'
+);
+SET @weekly_quantity_upgrade_sql := IF(
+  @weekly_quantity_column_exists = 0,
+  'ALTER TABLE inventory_planning_policies ADD COLUMN quantity_at_max_occupancy DECIMAL(14,3) NULL AFTER guest_driven',
+  'SELECT 1'
+);
+PREPARE weekly_quantity_upgrade FROM @weekly_quantity_upgrade_sql;
+EXECUTE weekly_quantity_upgrade;
+DEALLOCATE PREPARE weekly_quantity_upgrade;
+
 CREATE TABLE IF NOT EXISTS inventory_planning_periods (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   period_key VARCHAR(40) NOT NULL,
   period_label VARCHAR(120) NOT NULL,
+  expected_guests TINYINT UNSIGNED NULL,
   guest_nights DECIMAL(14,2) NOT NULL DEFAULT 0,
   starts_on DATE NOT NULL,
   ends_on DATE NOT NULL,
@@ -35,6 +56,23 @@ CREATE TABLE IF NOT EXISTS inventory_planning_periods (
   UNIQUE KEY uq_planning_period_key (period_key),
   KEY ix_planning_period_dates (starts_on, ends_on)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Add the weekly guest field to an already-created planning periods table.
+SET @expected_guests_column_exists := (
+  SELECT COUNT(*)
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'inventory_planning_periods'
+    AND COLUMN_NAME = 'expected_guests'
+);
+SET @expected_guests_upgrade_sql := IF(
+  @expected_guests_column_exists = 0,
+  'ALTER TABLE inventory_planning_periods ADD COLUMN expected_guests TINYINT UNSIGNED NULL AFTER period_label',
+  'SELECT 1'
+);
+PREPARE expected_guests_upgrade FROM @expected_guests_upgrade_sql;
+EXECUTE expected_guests_upgrade;
+DEALLOCATE PREPARE expected_guests_upgrade;
 
 CREATE TABLE IF NOT EXISTS inventory_planning_incoming (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

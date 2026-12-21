@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../lib/api';
 import toast from 'react-hot-toast';
 import Modal from '../components/Modal';
@@ -6,6 +7,8 @@ import DeleteConfirmModal from '../components/DeleteConfirmModal';
 import { ClipboardList, Plus, Search, Loader2, CheckCircle2, Clock, AlertCircle, ShoppingCart, ArrowRight, Trash2, Package, Wrench, HelpCircle, DollarSign, Eye, EyeOff, Filter, Folder, CheckCircle, Archive, Settings, ArrowLeft, ShoppingBag, ListChecks, Printer, Download, Edit, Calendar, Share2, FileText } from 'lucide-react';
 
 export default function Needs() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('requisitions'); // requisitions, manual shopping, or generated reorder draft
 
   // Requisitions (Existing operational needs) states
@@ -155,6 +158,17 @@ export default function Needs() {
     } catch (err) { toast.error(err.response?.data?.error || 'Could not open this reorder draft'); }
     finally { setReorderLoading(false); }
   };
+
+  useEffect(() => {
+    const draftId = Number(location.state?.openReorderDraftId);
+    if (!draftId) return;
+    setActiveTab('reorder-draft');
+    (async () => {
+      await fetchReorderDraft();
+      await openReorderDraft({ id: draftId });
+      navigate(location.pathname, { replace: true, state: null });
+    })();
+  }, [location.state, location.pathname, navigate]);
 
   const createReorderDraft = async (e) => {
     e.preventDefault();
