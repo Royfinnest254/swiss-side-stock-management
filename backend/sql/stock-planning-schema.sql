@@ -74,6 +74,19 @@ PREPARE expected_guests_upgrade FROM @expected_guests_upgrade_sql;
 EXECUTE expected_guests_upgrade;
 DEALLOCATE PREPARE expected_guests_upgrade;
 
+-- Each named weekly shopping folder keeps its own inputs and department selection.
+CREATE TABLE IF NOT EXISTS inventory_shopping_plan_settings (
+  shopping_list_id BIGINT UNSIGNED NOT NULL,
+  period_label VARCHAR(120) NOT NULL DEFAULT 'Next week',
+  expected_guests TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  selected_departments TEXT NOT NULL,
+  updated_by BIGINT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (shopping_list_id),
+  KEY ix_shopping_plan_guest_week (expected_guests, period_label)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS inventory_planning_incoming (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   source_table VARCHAR(64) NOT NULL,
