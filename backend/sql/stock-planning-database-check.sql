@@ -15,6 +15,7 @@ SELECT
 FROM (
   SELECT 'TABLE' AS object_type, 'inventory_planning_policies' AS object_name, NULL AS column_name
   UNION ALL SELECT 'TABLE', 'inventory_planning_periods', NULL
+  UNION ALL SELECT 'TABLE', 'inventory_shopping_plan_settings', NULL
   UNION ALL SELECT 'TABLE', 'inventory_planning_incoming', NULL
   UNION ALL SELECT 'TABLE', 'inventory_purchase_plans', NULL
   UNION ALL SELECT 'TABLE', 'inventory_purchase_plan_lines', NULL

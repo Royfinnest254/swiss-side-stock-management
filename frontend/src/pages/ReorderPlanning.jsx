@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Check, ChevronDown, FileUp, RefreshCw, Search, Settings2, ShoppingCart, Sparkles, X } from 'lucide-react';
 import api from '../lib/api';
 
@@ -30,18 +29,25 @@ const MAX_RECEIPT_PHOTOS = 4;
 const MAX_RECEIPT_PHOTO_BYTES = 5 * 1024 * 1024;
 
 export default function ReorderPlanning({ preview = false }) {
-  const navigate = useNavigate();
   const [rows, setRows] = useState(preview ? demoRows : []);
   const [expectedGuests, setExpectedGuests] = useState(20);
   const [period, setPeriod] = useState('Next week');
-  const [startsOn, setStartsOn] = useState('');
-  const [endsOn, setEndsOn] = useState('');
   const [filter, setFilter] = useState('All items');
   const [department, setDepartment] = useState('All departments');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(!preview);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(preview ? 'Preview data — no database changes are being made.' : '');
+  const [shoppingFolders, setShoppingFolders] = useState([]);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [activePlanId, setActivePlanId] = useState(null);
+  const [activePlanName, setActivePlanName] = useState('');
+  const [selectedDepartments, setSelectedDepartments] = useState([]);
+  const [planLoading, setPlanLoading] = useState(false);
+  const [planSaveState, setPlanSaveState] = useState('saved');
+  const [planSavedAt, setPlanSavedAt] = useState('');
+  const planHydrated = useRef(false);
+  const planSaveTimer = useRef(null);
   const [expandedId, setExpandedId] = useState(null);
   const [receiptFiles, setReceiptFiles] = useState([]);
   const [receiptFolder, setReceiptFolder] = useState('');
@@ -64,11 +70,18 @@ export default function ReorderPlanning({ preview = false }) {
       setRows((data.items || []).map(item => ({ ...item, incoming: item.incoming_quantity, unit_price: item.unit_price, rate: item.quantity_at_max_occupancy })));
       setExpectedGuests(Math.min(30, Math.max(0, Number(data.planning_period?.expected_guests ?? data.planning_period?.guest_nights ?? 20) || 0)));
       setPeriod(data.planning_period?.label || 'Next week');
-      setStartsOn(data.planning_period?.starts_on || '');
-      setEndsOn(data.planning_period?.ends_on || '');
     }).catch(err => setError(err?.error || 'Stock planning could not load. Check the database connection, required database objects, and deployed backend version.'))
       .finally(() => setLoading(false));
   }, [preview]);
+
+  const refreshShoppingFolders = async () => {
+    if (preview) return;
+    try {
+      const result = await api.get('/stock-planning/shopping-lists');
+      setShoppingFolders(result.lists || []);
+    } catch (err) { setError(err?.error || 'Could not load saved shopping folders.'); }
+  };
+  useEffect(() => { refreshShoppingFolders(); }, [preview]);
 
   const refreshReceiptList = async () => {
     if (preview) return;
@@ -106,10 +119,12 @@ export default function ReorderPlanning({ preview = false }) {
     (groups[folder] ||= []).push(receipt);
     return groups;
   }, {});
+  const availableDepartments = [...new Set(rows.map(row => row.department).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const filtered = computed.filter(item => (department === 'All departments' || item.department === department)
+    && selectedDepartments.includes(item.department)
     && (filter === 'All items' || (filter === 'Needs attention' && ['low', 'risk'].includes(item.status)) || item.status === filter)
     && `${item.name} ${item.department} ${item.category}`.toLowerCase().includes(search.toLowerCase()));
-  const totalCost = computed.reduce((sum, item) => sum + (item.status !== 'setup' || item.buy > 0 ? item.estimatedCost : 0), 0);
+  const totalCost = computed.filter(item => selectedDepartments.includes(item.department)).reduce((sum, item) => sum + (item.status !== 'setup' || item.buy > 0 ? item.estimatedCost : 0), 0);
 
   const updateRow = (id, changes) => setRows(current => current.map(item => {
     if (item.id !== id) return item;
@@ -122,11 +137,6 @@ export default function ReorderPlanning({ preview = false }) {
     const updated = { ...item, ...changes };
     updateRow(item.id, changes);
     savePolicy(updated);
-  };
-  const savePeriod = async () => {
-    if (preview) { setNotice('Preview saved locally for this screen only.'); return true; }
-    try { await api.put('/stock-planning/period', { expected_guests: Number(expectedGuests), label: period, starts_on: startsOn, ends_on: endsOn }); setNotice('Weekly shopping inputs saved.'); return true; }
-    catch (err) { setNotice(err?.error || 'Could not save planning inputs.'); return false; }
   };
   const savePolicy = async (item) => {
     if (preview) { setNotice(`Preview only: ${item.name} rule is not saved to a database.`); return true; }
@@ -163,17 +173,100 @@ export default function ReorderPlanning({ preview = false }) {
       setNotice(status === 'received' ? `Incoming entry closed. Confirm the delivery was already posted to ${item.name} stock.` : `Incoming entry cancelled for ${item.name}; stock was not changed.`);
     } catch (err) { setNotice(err?.error || 'Could not update this incoming entry.'); }
   };
-  const createDraft = async () => {
-    if (preview) { setNotice('Preview only: no purchase draft was written.'); return; }
-    if (!computed.some(item => item.buy > 0)) { setNotice('There are no purchase quantities in this plan yet. Set up an item or adjust a suggested quantity first.'); return; }
+  const openShoppingFolder = async folder => {
+    if (preview) return;
+    setPlanLoading(true);
+    planHydrated.current = false;
     try {
-      if (!await savePeriod()) return;
-      const policiesSaved = await Promise.all(computed.filter(item => item.enabled && item.guest_driven).map(savePolicy));
-      if (policiesSaved.some(result => result !== true)) return;
-      const result = await api.post('/stock-planning/drafts', { expected_guests: Number(expectedGuests), period_label: period, lines: computed.map(item => ({ source_table: item.source_table, inventory_item_id: item.inventory_item_id, suggested_quantity: item.buy, price_per_unit: item.draftPrice, is_included: item.buy > 0 })) });
-      navigate('/needs', { state: { openReorderDraftId: result.draft_id } });
+      const result = await api.get(`/stock-planning/shopping-lists/${folder.id}`);
+      const list = result.list;
+      setActivePlanId(Number(list.id));
+      setActivePlanName(list.name);
+      setExpectedGuests(Number(list.expected_guests || 0));
+      setPeriod(list.period_label || 'Next week');
+      setSelectedDepartments(list.has_plan_settings ? list.selected_departments : availableDepartments);
+      const savedLines = new Map((list.items || []).filter(item => !item.is_manual).map(item => [`${item.source_table}:${item.inventory_item_id}`, item]));
+      setRows(current => current.map(item => {
+        const saved = savedLines.get(`${item.source_table}:${item.inventory_item_id}`);
+        const next = { ...item };
+        if (saved) {
+          next.draftBuy = Number(saved.is_included) === 0 ? 0 : Number(saved.suggested_quantity || 0);
+          next.draftPrice = Number(saved.price_per_unit || 0);
+        } else {
+          delete next.draftBuy;
+          delete next.draftPrice;
+        }
+        return next;
+      }));
+      setPlanSavedAt(list.plan_saved_at || '');
+      setPlanSaveState('saved');
+      planHydrated.current = true;
+    } catch (err) { setNotice(err?.error || 'Could not open this shopping folder.'); }
+    finally { setPlanLoading(false); }
+  };
+  const createShoppingFolder = async event => {
+    event.preventDefault();
+    const name = newFolderName.trim();
+    if (!name) return setNotice('Enter a name before creating the shopping folder.');
+    try {
+      setPlanLoading(true);
+      const created = await api.post('/stock-planning/shopping-lists', { name, expected_guests: 0, period_label: 'Next week', selected_departments: availableDepartments });
+      setNewFolderName('');
+      await refreshShoppingFolders();
+      await openShoppingFolder(created);
+      setNotice(`Folder “${name}” saved. You can now build its shopping plan.`);
+    } catch (err) { setNotice(err?.error || 'Could not save the new shopping folder.'); }
+    finally { setPlanLoading(false); }
+  };
+  const saveActivePlan = async () => {
+    if (!activePlanId || preview) return;
+    setPlanSaveState('saving');
+    try {
+      const lines = computed.map(item => ({
+        source_table: item.source_table,
+        inventory_item_id: item.inventory_item_id,
+        suggested_quantity: item.buy,
+        price_per_unit: item.draftPrice,
+        is_included: selectedDepartments.includes(item.department) && item.buy > 0,
+        notes: `Weekly estimate · ${expectedGuests} guests · projected ${Number(item.projected || 0).toFixed(3)} ${item.unit}`,
+      }));
+      const result = await api.put(`/stock-planning/shopping-lists/${activePlanId}/save`, { expected_guests: Number(expectedGuests), period_label: period, selected_departments: selectedDepartments, lines });
+      setPlanSavedAt(result.saved_at || new Date().toISOString());
+      setPlanSaveState('saved');
+      await refreshShoppingFolders();
+    } catch (err) {
+      setPlanSaveState('error');
+      setNotice(err?.error || 'Could not save this folder. Your current edits are still on screen; retry Save & apply.');
     }
-    catch (err) { setNotice(err?.error || 'Could not create draft.'); }
+  };
+  const deleteShoppingFolder = async folder => {
+    if (!window.confirm(`Delete “${folder.name}” and all of its shopping lines? This cannot be undone.`)) return;
+    try {
+      await api.delete(`/stock-planning/shopping-lists/${folder.id}`);
+      if (activePlanId === Number(folder.id)) { planHydrated.current = false; setActivePlanId(null); setActivePlanName(''); }
+      await refreshShoppingFolders();
+      setNotice(`Shopping folder “${folder.name}” deleted.`);
+    } catch (err) { setNotice(err?.error || 'Could not delete this shopping folder.'); }
+  };
+
+  useEffect(() => {
+    if (!activePlanId || !planHydrated.current || loading || planLoading || preview) return undefined;
+    setPlanSaveState('saving');
+    clearTimeout(planSaveTimer.current);
+    planSaveTimer.current = setTimeout(() => { saveActivePlan(); }, 700);
+    return () => clearTimeout(planSaveTimer.current);
+  }, [activePlanId, expectedGuests, period, selectedDepartments, rows, loading, planLoading, preview]);
+
+  const downloadShoppingFolder = async folder => {
+    try {
+      const response = await api.get(`/reports/reorder-drafts/${folder.id}/pdf`, { responseType: 'blob' });
+      const blob = response instanceof Blob ? response : new Blob([response.data || response], { type: 'application/pdf' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${String(folder.name || 'Shopping list').replace(/[^a-z0-9-_]+/gi, '_')}.pdf`;
+      document.body.appendChild(link); link.click(); link.remove(); window.URL.revokeObjectURL(url);
+    } catch (err) { setNotice(err?.error || 'Could not download this shopping list.'); }
   };
   const addReceiptFiles = fileList => {
     const incoming = Array.from(fileList || []);
@@ -250,21 +343,32 @@ export default function ReorderPlanning({ preview = false }) {
   };
 
   return <div className="space-y-6 pb-10">
-    <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-      <div><p className="text-xs font-black uppercase tracking-[.25em] text-[#A0604E]">Weekly shopping</p><h1 className="mt-2 text-3xl font-black text-slate-900">Plan next week’s shopping</h1><p className="mt-2 max-w-3xl text-sm text-slate-500">Enter expected guests, review the suggested quantities and budget, then save the reviewed list as a draft in Needs.</p></div>
-      <button onClick={createDraft} disabled={loading || preview} className="btn-primary inline-flex items-center justify-center gap-2 disabled:opacity-50"><ShoppingCart size={17}/> Save as reorder draft</button>
-    </header>
     {notice && <div className={`rounded-2xl border px-4 py-3 text-sm ${preview ? 'border-blue-100 bg-blue-50 text-blue-800' : 'border-emerald-100 bg-emerald-50 text-emerald-800'}`}>{notice}</div>}
     {error && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Stock planning unavailable.</strong> {error}</div>}
 
+    {!activePlanId ? <>
+      <header><p className="text-xs font-black uppercase tracking-[.25em] text-[#A0604E]">Weekly shopping</p><h1 className="mt-2 text-3xl font-black text-slate-900">Shopping folders</h1><p className="mt-2 max-w-3xl text-sm text-slate-500">Open a saved list to continue, or name and save a new folder before you start planning.</p></header>
+      <form onSubmit={createShoppingFolder} className="system-card flex flex-col gap-3 p-5 sm:flex-row sm:items-end">
+        <label className="min-w-0 flex-1 text-xs font-bold text-slate-600">New shopping folder name<input className="input-field mt-1" maxLength={255} required value={newFolderName} onChange={e => setNewFolderName(e.target.value)} placeholder="e.g. Week of 28 December" /></label>
+        <button type="submit" disabled={planLoading || loading || preview} className="btn-primary inline-flex h-11 items-center justify-center gap-2 disabled:opacity-50"><ShoppingCart size={16}/> Save & start</button>
+      </form>
+      {planLoading || loading ? <div className="system-card p-10 text-center text-sm text-slate-500">Loading saved folders…</div> : shoppingFolders.length ? <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{shoppingFolders.map(folder => <article key={folder.id} className="system-card min-w-0 p-5">
+        <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-widest text-[#A0604E]">{folder.status || 'In progress'}</p><h2 className="mt-1 break-words text-lg font-black">{folder.name}</h2><p className="mt-1 text-xs text-slate-500">{folder.period_label || 'Week not set'} · {folder.expected_guests || 0} guests · {folder.line_count} lines</p></div><button type="button" onClick={() => deleteShoppingFolder(folder)} className="rounded-lg px-2 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50">Delete</button></div>
+        <div className="mt-4 flex flex-wrap gap-1.5">{(folder.selected_departments || []).length ? folder.selected_departments.map(name => <span key={name} className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-600">{name}</span>) : <span className="text-xs text-slate-400">No departments selected</span>}</div>
+        <div className="mt-5 flex items-end justify-between gap-3"><div><span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Estimated budget</span><strong className="mt-1 block text-lg">KES {Number(folder.estimated_total || 0).toLocaleString()}</strong><span className="mt-1 block text-[10px] text-slate-400">Saved {folder.plan_saved_at ? new Date(folder.plan_saved_at).toLocaleString() : 'not started'}</span></div><div className="flex gap-2"><button type="button" onClick={() => downloadShoppingFolder(folder)} className="btn-secondary h-10 px-3 text-xs">PDF</button><button type="button" onClick={() => openShoppingFolder(folder)} disabled={loading} className="btn-primary h-10 px-4 text-xs">Open</button></div></div>
+      </article>)}</section> : <div className="system-card p-10 text-center"><h2 className="font-black">No shopping folders yet</h2><p className="mt-2 text-sm text-slate-500">Enter a folder name above and save it to begin.</p></div>}
+    </> : <>
+    <header className="flex flex-wrap items-end justify-between gap-4"><div><button type="button" onClick={() => { planHydrated.current = false; setActivePlanId(null); }} className="mb-2 text-xs font-bold text-[#A0604E]">← All shopping folders</button><p className="text-xs font-black uppercase tracking-[.25em] text-[#A0604E]">Saved shopping folder</p><h1 className="mt-1 break-words text-3xl font-black text-slate-900">{activePlanName}</h1><p className="mt-2 text-sm text-slate-500">Changes save to this folder automatically. It remains a draft until staff finish review.</p></div><div className="flex flex-col items-end gap-2"><span className={`text-xs font-bold ${planSaveState === 'error' ? 'text-rose-700' : 'text-slate-500'}`}>{planSaveState === 'saving' ? 'Saving…' : planSaveState === 'error' ? 'Save failed — retry below' : `Saved${planSavedAt ? ` · ${new Date(planSavedAt).toLocaleTimeString()}` : ''}`}</span><button type="button" onClick={saveActivePlan} disabled={planSaveState === 'saving'} className="btn-primary inline-flex h-11 items-center gap-2 disabled:opacity-50"><Check size={16}/> Save & apply to folder</button></div></header>
+
     <section className="system-card p-5 md:p-7">
       <div className="flex flex-wrap items-end gap-4">
-        <label className="min-w-[200px] flex-1 text-xs font-bold text-slate-600">Shopping week<input className="input-field mt-1" value={period} onChange={e => setPeriod(e.target.value)} placeholder="e.g. Week of 8 June" /></label>
+        <label className="min-w-[200px] flex-1 text-xs font-bold text-slate-600">Shopping week<input className="input-field mt-1" value={period} onChange={e => setPeriod(e.target.value)} placeholder="e.g. Week of 28 December" /></label>
         <label className="w-full sm:w-48 text-xs font-bold text-slate-600">Expected guests<input className="input-field mt-1" type="number" min="0" max="30" step="1" value={expectedGuests} onChange={e => { setExpectedGuests(Math.min(30, Math.max(0, Number(e.target.value) || 0))); setRows(current => current.map(item => { const next = { ...item }; delete next.draftBuy; return next; })); }} /><span className="mt-1 block font-normal text-slate-400">Maximum occupancy is 30.</span></label>
-        <button className="btn-secondary inline-flex h-11 items-center justify-center gap-2" onClick={savePeriod}><Check size={16}/> Save week</button>
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#FBF7F4] p-4 text-sm"><span><strong>{computed.filter(item => item.status !== 'setup').length}</strong> planned items · <strong>{computed.filter(item => item.status === 'setup').length}</strong> need setup</span><span className="text-xl font-black text-[#A0604E]">Estimated budget: KES {totalCost.toLocaleString()}</span></div>
     </section>
+
+    <section className="system-card p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-black">Departments in this list</h2><p className="mt-1 text-xs text-slate-500">Only selected departments are included in the saved list and budget.</p></div><div className="flex gap-2"><button type="button" onClick={() => setSelectedDepartments(availableDepartments)} className="btn-secondary h-9 px-3 text-xs">Select all</button><button type="button" onClick={() => setSelectedDepartments([])} className="btn-secondary h-9 px-3 text-xs">Clear</button></div></div><div className="mt-4 flex flex-wrap gap-2">{availableDepartments.map(name => <label key={name} className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${selectedDepartments.includes(name) ? 'border-[#A0604E] bg-orange-50 text-[#8F513F]' : 'border-slate-200 bg-white text-slate-500'}`}><input type="checkbox" checked={selectedDepartments.includes(name)} onChange={event => setSelectedDepartments(current => event.target.checked ? [...new Set([...current, name])] : current.filter(value => value !== name))}/>{name}</label>)}</div></section>
 
     <section className="system-card overflow-hidden">
       <div className="flex flex-col gap-3 border-b border-slate-100 p-5 lg:flex-row lg:items-center lg:justify-between">
@@ -288,6 +392,7 @@ export default function ReorderPlanning({ preview = false }) {
       </div>}
       <footer className="flex flex-col gap-2 border-t border-slate-100 bg-slate-50 p-4 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between"><span>Below minimum is a stock alert. Projected shortage includes this week’s estimated use.</span><span className="font-bold">Plan estimate · KES {totalCost.toLocaleString()}</span></footer>
     </section>
+    </>}
 
     <details className="system-card overflow-hidden">
       <summary className="cursor-pointer list-none p-5 text-sm font-black">Receipt processing <span className="ml-2 font-normal text-slate-500">Optional separate task · review supplier receipts</span></summary>

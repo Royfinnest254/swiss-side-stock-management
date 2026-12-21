@@ -434,6 +434,143 @@ router.patch('/incoming/:incomingId/status', async (req, res) => {
   }
 });
 
+router.get('/shopping-lists', async (req, res) => {
+  try {
+    const [rows] = await pool.query(`
+      SELECT l.id, l.name, l.status, l.created_at, l.last_synced_at, (s.shopping_list_id IS NOT NULL) AS has_plan_settings,
+        s.period_label, s.expected_guests, s.selected_departments, s.updated_at AS plan_saved_at,
+        COALESCE(i.line_count, 0) AS line_count, COALESCE(i.estimated_total, 0) AS estimated_total
+      FROM shopping_lists l
+      LEFT JOIN inventory_shopping_plan_settings s ON s.shopping_list_id = l.id
+      LEFT JOIN (
+        SELECT list_id, COUNT(id) AS line_count,
+          COALESCE(SUM(CASE WHEN is_included = 1 AND purchased = 0 THEN total_cost ELSE 0 END), 0) AS estimated_total
+        FROM shopping_list_items GROUP BY list_id
+      ) i ON i.list_id = l.id
+      WHERE l.list_type = 'reorder'
+      ORDER BY CASE WHEN l.status IN ('Draft', 'Active') THEN 0 ELSE 1 END, COALESCE(s.updated_at, l.created_at) DESC, l.id DESC
+    `);
+    res.json({ lists: rows.map(row => ({ ...row, expected_guests: Number(row.expected_guests || 0), line_count: Number(row.line_count || 0), estimated_total: Number(row.estimated_total || 0), has_plan_settings: Boolean(row.has_plan_settings), selected_departments: (() => { try { return JSON.parse(row.selected_departments || '[]'); } catch { return []; } })() })) });
+  } catch (err) {
+    console.error('[Weekly shopping library]', err.message);
+    res.status(503).json({ error: 'Could not load saved shopping folders. Apply the weekly shopping schema first.' });
+  }
+});
+
+router.post('/shopping-lists', async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  if (!name || name.length > 255) return res.status(400).json({ error: 'Enter a folder name up to 255 characters.' });
+  const expectedGuests = positiveNumber(req.body.expected_guests ?? 0);
+  const periodLabel = String(req.body.period_label || 'Next week').trim();
+  const departments = Array.isArray(req.body.selected_departments) ? [...new Set(req.body.selected_departments.map(String))] : [];
+  const validDepartments = new Set(sources.map(source => source.department));
+  if (expectedGuests === null || !Number.isInteger(expectedGuests) || expectedGuests > 30 || !periodLabel || periodLabel.length > 120 || departments.some(value => !validDepartments.has(value))) return res.status(400).json({ error: 'Check the guest count, shopping week and selected departments.' });
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [created] = await connection.query("INSERT INTO shopping_lists (name, status, list_type) VALUES (?, 'Draft', 'reorder')", [name]);
+    await connection.query(`INSERT INTO inventory_shopping_plan_settings (shopping_list_id, period_label, expected_guests, selected_departments, updated_by)
+      VALUES (?, ?, ?, ?, ?)`, [created.insertId, periodLabel, expectedGuests, JSON.stringify(departments), req.user.id]);
+    await connection.commit();
+    res.status(201).json({ id: created.insertId, name, status: 'Draft', expected_guests: expectedGuests, period_label: periodLabel, selected_departments: departments });
+  } catch (err) {
+    await connection.rollback();
+    console.error('[Weekly shopping folder create]', err.message);
+    res.status(503).json({ error: 'Could not save the new shopping folder. Apply the weekly shopping schema first.' });
+  } finally { connection.release(); }
+});
+
+router.get('/shopping-lists/:listId', async (req, res) => {
+  try {
+    const [[list]] = await pool.query(`SELECT l.id, l.name, l.status, (s.shopping_list_id IS NOT NULL) AS has_plan_settings, s.period_label, s.expected_guests, s.selected_departments, s.updated_at AS plan_saved_at
+      FROM shopping_lists l LEFT JOIN inventory_shopping_plan_settings s ON s.shopping_list_id = l.id
+      WHERE l.id = ? AND l.list_type = 'reorder' LIMIT 1`, [req.params.listId]);
+    if (!list) return res.status(404).json({ error: 'Shopping folder not found.' });
+    const [items] = await pool.query('SELECT * FROM shopping_list_items WHERE list_id = ? ORDER BY department, name', [req.params.listId]);
+    let departments = [];
+    try { departments = JSON.parse(list.selected_departments || '[]'); } catch { departments = []; }
+    res.json({ list: { ...list, has_plan_settings: Boolean(list.has_plan_settings), expected_guests: Number(list.expected_guests || 0), selected_departments: departments, items } });
+  } catch (err) {
+    console.error('[Weekly shopping folder open]', err.message);
+    res.status(503).json({ error: 'Could not open this shopping folder. Apply the weekly shopping schema first.' });
+  }
+});
+
+router.put('/shopping-lists/:listId/save', async (req, res) => {
+  const listId = Number(req.params.listId);
+  const expectedGuests = positiveNumber(req.body.expected_guests);
+  const periodLabel = String(req.body.period_label || '').trim();
+  const departments = Array.isArray(req.body.selected_departments) ? [...new Set(req.body.selected_departments.map(value => String(value)))] : null;
+  const validDepartments = new Set(sources.map(source => source.department));
+  if (!Number.isInteger(listId) || listId < 1 || expectedGuests === null || !Number.isInteger(expectedGuests) || expectedGuests > 30 || !periodLabel || periodLabel.length > 120 || !departments || departments.some(name => !validDepartments.has(name)) || !Array.isArray(req.body.lines)) {
+    return res.status(400).json({ error: 'Check the shopping folder, expected guests, period, selected departments, and item lines.' });
+  }
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [[list]] = await connection.query("SELECT id FROM shopping_lists WHERE id = ? AND list_type = 'reorder' FOR UPDATE", [listId]);
+    if (!list) { await connection.rollback(); return res.status(404).json({ error: 'Shopping folder not found.' }); }
+    await connection.query(`INSERT INTO inventory_shopping_plan_settings (shopping_list_id, period_label, expected_guests, selected_departments, updated_by)
+      VALUES (?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE period_label = VALUES(period_label), expected_guests = VALUES(expected_guests), selected_departments = VALUES(selected_departments), updated_by = VALUES(updated_by), updated_at = NOW()`,
+    [listId, periodLabel, expectedGuests, JSON.stringify(departments), req.user.id]);
+
+    // Hide old calculated lines first, then re-include or refresh the selected lines below.
+    await connection.query('UPDATE shopping_list_items SET is_included = 0 WHERE list_id = ? AND is_manual = 0 AND purchased = 0', [listId]);
+    const includedKeys = new Set();
+    for (const line of req.body.lines) {
+      const source = sources.find(option => option.table === line.source_table);
+      const itemId = Number(line.inventory_item_id);
+      const quantity = positiveNumber(line.suggested_quantity);
+      const price = positiveNumber(line.price_per_unit);
+      if (!source || !Number.isInteger(itemId) || itemId < 1 || quantity === null || quantity <= 0 || price === null || !departments.includes(source.department) || line.is_included === false) continue;
+      const [[item]] = await connection.query(`SELECT id, name, quantity, unit, item_type FROM \`${source.table}\`
+        WHERE id = ? AND is_active = 1 AND COALESCE(is_folder, 0) = 0 LIMIT 1`, [itemId]);
+      if (!item || item.item_type !== 'stocked') continue;
+      const key = `${source.table}:${itemId}`;
+      if (includedKeys.has(key)) continue;
+      includedKeys.add(key);
+      const total = quantity * price;
+      const notes = String(line.notes || `Weekly shopping estimate · ${expectedGuests} guests`).slice(0, 1000);
+      const [existing] = await connection.query('SELECT id FROM shopping_list_items WHERE list_id = ? AND source_table = ? AND inventory_item_id = ? AND is_manual = 0 AND purchased = 0 LIMIT 1', [listId, source.table, itemId]);
+      if (existing.length) {
+        await connection.query(`UPDATE shopping_list_items SET name = ?, department = ?, suggested_quantity = ?, unit = ?, price_per_unit = ?, total_cost = ?, notes = ?, module = ?, is_edited = 1, is_included = 1 WHERE id = ?`,
+          [item.name, source.department, quantity, item.unit || 'each', price, total, notes, source.department, existing[0].id]);
+      } else {
+        await connection.query(`INSERT INTO shopping_list_items
+          (list_id, name, department, suggested_quantity, unit, price_per_unit, total_cost, is_manual, notes, module, inventory_item_id, source_table, is_edited, is_included)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 1, 1)`,
+        [listId, item.name, source.department, quantity, item.unit || 'each', price, total, notes, source.department, itemId, source.table]);
+      }
+    }
+    await connection.query("UPDATE shopping_lists SET status = 'Draft', last_synced_at = NOW() WHERE id = ?", [listId]);
+    await connection.commit();
+    res.json({ success: true, saved_at: new Date().toISOString() });
+  } catch (err) {
+    await connection.rollback();
+    console.error('[Weekly shopping folder save]', err.message);
+    res.status(503).json({ error: 'Could not save this shopping folder. No list changes were committed.' });
+  } finally { connection.release(); }
+});
+
+router.delete('/shopping-lists/:listId', async (req, res) => {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [lists] = await connection.query("SELECT id FROM shopping_lists WHERE id = ? AND list_type = 'reorder' FOR UPDATE", [req.params.listId]);
+    if (!lists.length) { await connection.rollback(); return res.status(404).json({ error: 'Shopping folder not found.' }); }
+    await connection.query('DELETE FROM shopping_list_items WHERE list_id = ?', [req.params.listId]);
+    await connection.query('DELETE FROM inventory_shopping_plan_settings WHERE shopping_list_id = ?', [req.params.listId]);
+    await connection.query('DELETE FROM shopping_lists WHERE id = ?', [req.params.listId]);
+    await connection.commit();
+    res.json({ success: true });
+  } catch (err) {
+    await connection.rollback();
+    console.error('[Weekly shopping folder delete]', err.message);
+    res.status(503).json({ error: 'Could not delete this shopping folder.' });
+  } finally { connection.release(); }
+});
+
 router.post('/drafts', async (req, res) => {
   const expectedGuests = positiveNumber(req.body.expected_guests ?? req.body.guest_nights);
   if (expectedGuests === null || !Number.isInteger(expectedGuests) || expectedGuests > 30 || !Array.isArray(req.body.lines)) return res.status(400).json({ error: 'Enter expected guests as a whole number from 0 to 30 and provide the reviewed list.' });
