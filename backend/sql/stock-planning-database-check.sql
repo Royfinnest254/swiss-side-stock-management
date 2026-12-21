@@ -23,6 +23,8 @@ FROM (
   UNION ALL SELECT 'TABLE', 'inventory_receipt_reviews', NULL
   UNION ALL SELECT 'TABLE', 'shopping_lists', NULL
   UNION ALL SELECT 'TABLE', 'shopping_list_items', NULL
+  UNION ALL SELECT 'COLUMN', 'inventory_planning_policies', 'quantity_at_max_occupancy'
+  UNION ALL SELECT 'COLUMN', 'inventory_planning_periods', 'expected_guests'
 
   -- Columns selected by the Stock Planning overview and inventory picker.
   UNION ALL SELECT 'COLUMN', 'kitchen_items', 'id'

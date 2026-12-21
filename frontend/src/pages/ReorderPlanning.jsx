@@ -1,26 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Camera, Check, ChevronDown, CircleHelp, FileUp, RefreshCw, Search, Settings2, ShoppingCart, Sparkles, TrendingDown, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Check, ChevronDown, FileUp, RefreshCw, Search, Settings2, ShoppingCart, Sparkles, X } from 'lucide-react';
 import api from '../lib/api';
 
 const demoRows = [
-  { id: 'rice', name: 'Basmati rice', department: 'Kitchen', category: 'Dry goods', quantity: 8, unit: 'kg', incoming: 5, minimum: 8, target: 15, pack: 5, price: 1200, enabled: true, guestDriven: true, rate: 0.12 },
-  { id: 'milk', name: 'Fresh milk', department: 'Kitchen', category: 'Dairy', quantity: 18, unit: 'L', incoming: 0, minimum: 12, target: 30, pack: 1, price: 95, enabled: true, guestDriven: true, rate: 0.45 },
-  { id: 'oil', name: 'Cooking oil', department: 'Kitchen', category: 'Pantry', quantity: 4, unit: 'L', incoming: 0, minimum: 6, target: 12, pack: 5, price: 1450, enabled: true, guestDriven: false, rate: 0 },
-  { id: 'soap', name: 'Hand wash refill', department: 'Spa', category: 'Guest supplies', quantity: 7, unit: 'L', incoming: 2, minimum: 5, target: 10, pack: 5, price: 720, enabled: true, guestDriven: false, rate: 0 },
-  { id: 'towels', name: 'Pool towels', department: 'Spa', category: 'Durable asset', quantity: 24, unit: 'each', incoming: 0, minimum: 0, target: 0, pack: 1, price: 0, enabled: false, guestDriven: false, rate: 0, behavior: 'tracked' },
-  { id: 'detergent', name: 'Laundry detergent', department: 'Laundry', category: 'Chemical', quantity: 15, unit: 'L', incoming: 0, minimum: 8, target: 18, pack: 10, price: 1100, enabled: true, guestDriven: true, rate: 0.08 },
-  { id: 'toner', name: 'Printer toner', department: 'General Supplies', category: 'Office', quantity: 1, unit: 'each', incoming: 0, minimum: 0, target: 0, pack: 1, price: 3500, enabled: false, guestDriven: false, rate: 0 },
+  { id: 'rice', name: 'Basmati rice', department: 'Kitchen', category: 'Dry goods', quantity: 8, unit: 'kg', incoming: 5, minimum: 8, target: 15, unit_price: 240, enabled: true, guest_driven: true, quantity_at_max_occupancy: 15 },
+  { id: 'milk', name: 'Fresh milk', department: 'Kitchen', category: 'Dairy', quantity: 18, unit: 'L', incoming: 0, minimum: 12, target: 30, unit_price: 95, enabled: true, guest_driven: true, quantity_at_max_occupancy: 35 },
+  { id: 'oil', name: 'Cooking oil', department: 'Kitchen', category: 'Pantry', quantity: 4, unit: 'L', incoming: 0, minimum: 6, target: 12, unit_price: 290, enabled: true, guest_driven: false, quantity_at_max_occupancy: 0 },
+  { id: 'soap', name: 'Hand wash refill', department: 'Spa', category: 'Guest supplies', quantity: 7, unit: 'L', incoming: 2, minimum: 5, target: 10, unit_price: 144, enabled: true, guest_driven: false, quantity_at_max_occupancy: 0 },
+  { id: 'detergent', name: 'Laundry detergent', department: 'Laundry', category: 'Chemical', quantity: 15, unit: 'L', incoming: 0, minimum: 8, target: 18, unit_price: 110, enabled: true, guest_driven: true, quantity_at_max_occupancy: 12 },
 ];
 
-function calculate(item, guestNights) {
-  if (!item.enabled || !item.minimum || !item.target || item.target <= item.minimum || !item.pack) return { status: 'setup', buy: 0, forecast: 0, projected: item.quantity + item.incoming };
-  const forecast = item.guestDriven ? item.rate * guestNights : 0;
+function calculate(item, expectedGuests) {
+  if (!item.enabled || (item.guest_driven && !(Number(item.quantity_at_max_occupancy) > 0))) return { status: 'setup', buy: 0, forecast: 0, projected: item.quantity + item.incoming, estimatedCost: 0 };
+  const forecast = item.guest_driven ? Number(item.quantity_at_max_occupancy || 0) * expectedGuests / 30 : 0;
   const projected = Math.max(0, item.quantity + item.incoming - forecast);
-  const gap = Math.max(0, item.target - projected);
-  const packs = Math.ceil(gap / item.pack);
-  const buy = packs * item.pack;
-  const status = item.quantity < item.minimum ? 'low' : projected < item.minimum ? 'risk' : buy > 0 ? 'watch' : 'okay';
-  return { status, buy, packs, forecast, projected, estimatedCost: packs * (item.price || 0) };
+  const buy = Math.max(0, item.target > 0 ? item.target - projected : (item.guest_driven ? forecast - item.quantity - item.incoming : 0));
+  const status = item.minimum > 0 && item.quantity < item.minimum ? 'low' : item.minimum > 0 && projected < item.minimum ? 'risk' : buy > 0 ? 'watch' : 'okay';
+  return { status, buy, forecast, projected, estimatedCost: buy * Number(item.unit_price || 0) };
 }
 
 const statusStyles = {
@@ -33,9 +30,10 @@ const MAX_RECEIPT_PHOTOS = 4;
 const MAX_RECEIPT_PHOTO_BYTES = 5 * 1024 * 1024;
 
 export default function ReorderPlanning({ preview = false }) {
+  const navigate = useNavigate();
   const [rows, setRows] = useState(preview ? demoRows : []);
-  const [guestNights, setGuestNights] = useState(30);
-  const [period, setPeriod] = useState('Next delivery cycle · 7 days');
+  const [expectedGuests, setExpectedGuests] = useState(20);
+  const [period, setPeriod] = useState('Next week');
   const [startsOn, setStartsOn] = useState('');
   const [endsOn, setEndsOn] = useState('');
   const [filter, setFilter] = useState('All items');
@@ -59,14 +57,13 @@ export default function ReorderPlanning({ preview = false }) {
   const [receiptPosting, setReceiptPosting] = useState(false);
   const [savedReceipts, setSavedReceipts] = useState([]);
   const receiptFileInput = useRef(null);
-  const receiptCameraInput = useRef(null);
 
   useEffect(() => {
     if (preview) return;
     api.get('/stock-planning/overview').then(data => {
-      setRows((data.items || []).map(item => ({ ...item, incoming: item.incoming_quantity, pack: item.pack_size, price: item.pack_price, rate: item.use_per_guest_night })));
-      setGuestNights(Math.min(30, Math.max(0, Number(data.planning_period?.guest_nights ?? 30) || 0)));
-      setPeriod(data.planning_period?.label || 'Next delivery cycle');
+      setRows((data.items || []).map(item => ({ ...item, incoming: item.incoming_quantity, unit_price: item.unit_price, rate: item.quantity_at_max_occupancy })));
+      setExpectedGuests(Math.min(30, Math.max(0, Number(data.planning_period?.expected_guests ?? data.planning_period?.guest_nights ?? 20) || 0)));
+      setPeriod(data.planning_period?.label || 'Next week');
       setStartsOn(data.planning_period?.starts_on || '');
       setEndsOn(data.planning_period?.ends_on || '');
     }).catch(err => setError(err?.error || 'Stock planning could not load. Check the database connection, required database objects, and deployed backend version.'))
@@ -97,7 +94,10 @@ export default function ReorderPlanning({ preview = false }) {
     } catch (err) { setNotice(err?.error || 'Could not reopen this receipt draft.'); }
   };
 
-  const computed = useMemo(() => rows.map(item => ({ ...item, ...calculate(item, Number(guestNights) || 0) })), [rows, guestNights]);
+  const computed = useMemo(() => rows.map(item => ({ ...item, ...calculate(item, Number(expectedGuests) || 0),
+    buy: item.draftBuy === undefined ? calculate(item, Number(expectedGuests) || 0).buy : Number(item.draftBuy || 0),
+    draftPrice: item.draftPrice === undefined ? Number(item.unit_price || 0) : Number(item.draftPrice || 0),
+  })).map(item => ({ ...item, estimatedCost: item.buy * item.draftPrice })), [rows, expectedGuests]);
   const receiptFolders = [...new Set(savedReceipts.map(receipt => String(receipt.folder_name || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const visibleReceipts = savedReceipts.filter(receipt => receiptFolderFilter === '__all__'
     || (receiptFolderFilter === '__unfiled__' ? !String(receipt.folder_name || '').trim() : receipt.folder_name === receiptFolderFilter));
@@ -109,28 +109,35 @@ export default function ReorderPlanning({ preview = false }) {
   const filtered = computed.filter(item => (department === 'All departments' || item.department === department)
     && (filter === 'All items' || (filter === 'Needs attention' && ['low', 'risk'].includes(item.status)) || item.status === filter)
     && `${item.name} ${item.department} ${item.category}`.toLowerCase().includes(search.toLowerCase()));
-  const activeFlags = computed.filter(item => ['low', 'risk'].includes(item.status)).length;
-  const totalCost = computed.filter(item => item.status !== 'setup').reduce((sum, item) => sum + item.estimatedCost, 0);
+  const totalCost = computed.reduce((sum, item) => sum + (item.status !== 'setup' || item.buy > 0 ? item.estimatedCost : 0), 0);
 
-  const updateRow = (id, changes) => setRows(current => current.map(item => item.id === id ? { ...item, ...changes } : item));
+  const updateRow = (id, changes) => setRows(current => current.map(item => {
+    if (item.id !== id) return item;
+    const affectsRecommendedQuantity = ['quantity_at_max_occupancy', 'guest_driven', 'enabled', 'target', 'minimum'].some(key => Object.hasOwn(changes, key));
+    const next = { ...item, ...changes };
+    if (affectsRecommendedQuantity && !Object.hasOwn(changes, 'draftBuy')) delete next.draftBuy;
+    return next;
+  }));
   const updatePolicyField = (item, changes) => {
     const updated = { ...item, ...changes };
     updateRow(item.id, changes);
     savePolicy(updated);
   };
   const savePeriod = async () => {
-    if (preview) { setNotice('Preview saved locally for this screen only.'); return; }
-    try { await api.put('/stock-planning/period', { guest_nights: Number(guestNights), label: period, starts_on: startsOn, ends_on: endsOn }); setNotice('Planning inputs saved.'); }
-    catch (err) { setNotice(err?.error || 'Could not save planning inputs.'); }
+    if (preview) { setNotice('Preview saved locally for this screen only.'); return true; }
+    try { await api.put('/stock-planning/period', { expected_guests: Number(expectedGuests), label: period, starts_on: startsOn, ends_on: endsOn }); setNotice('Weekly shopping inputs saved.'); return true; }
+    catch (err) { setNotice(err?.error || 'Could not save planning inputs.'); return false; }
   };
   const savePolicy = async (item) => {
-    if (preview) { setNotice(`Preview only: ${item.name} rule is not saved to a database.`); return; }
+    if (preview) { setNotice(`Preview only: ${item.name} rule is not saved to a database.`); return true; }
     try {
       await api.put(`/stock-planning/policy/${item.source_table}/${item.inventory_item_id}`, {
-        enabled: item.enabled, minimum: item.minimum, target: item.target, pack_size: item.pack_size ?? item.pack,
-        pack_price: item.pack_price ?? item.price, guest_driven: item.guest_driven, use_per_guest_night: item.use_per_guest_night ?? item.rate,
+        enabled: item.enabled, minimum: item.minimum, target: item.target, pack_size: item.pack_size ?? 1,
+        pack_price: item.pack_price ?? item.unit_price ?? 0, guest_driven: item.guest_driven,
+        quantity_at_max_occupancy: item.quantity_at_max_occupancy,
       });
       setNotice(`${item.name} reorder settings saved.`);
+      return true;
     } catch (err) { setNotice(err?.error || `Could not save ${item.name}.`); }
   };
   const addIncoming = async (item) => {
@@ -144,7 +151,7 @@ export default function ReorderPlanning({ preview = false }) {
     try {
       await api.post(`/stock-planning/incoming/${item.source_table}/${item.inventory_item_id}`, { quantity, expected_on: item.incomingDate || null, reference_label: item.incomingReference || 'Manual confirmed incoming' });
       const data = await api.get('/stock-planning/overview');
-      setRows((data.items || []).map(row => ({ ...row, incoming: row.incoming_quantity, pack: row.pack_size, price: row.pack_price, rate: row.use_per_guest_night })));
+      setRows((data.items || []).map(row => ({ ...row, incoming: row.incoming_quantity, unit_price: row.unit_price, rate: row.quantity_at_max_occupancy })));
       setNotice(`Confirmed incoming quantity saved for ${item.name}.`);
     } catch (err) { setNotice(err?.error || 'Could not save incoming stock.'); }
   };
@@ -152,13 +159,20 @@ export default function ReorderPlanning({ preview = false }) {
     try {
       await api.patch(`/stock-planning/incoming/${entry.id}/status`, { status });
       const data = await api.get('/stock-planning/overview');
-      setRows((data.items || []).map(row => ({ ...row, incoming: row.incoming_quantity, pack: row.pack_size, price: row.pack_price, rate: row.use_per_guest_night })));
+      setRows((data.items || []).map(row => ({ ...row, incoming: row.incoming_quantity, unit_price: row.unit_price, rate: row.quantity_at_max_occupancy })));
       setNotice(status === 'received' ? `Incoming entry closed. Confirm the delivery was already posted to ${item.name} stock.` : `Incoming entry cancelled for ${item.name}; stock was not changed.`);
     } catch (err) { setNotice(err?.error || 'Could not update this incoming entry.'); }
   };
   const createDraft = async () => {
     if (preview) { setNotice('Preview only: no purchase draft was written.'); return; }
-    try { const result = await api.post('/stock-planning/drafts', { guest_nights: Number(guestNights), period_label: period, lines: computed }); setNotice(`Reorder draft created in Needs (draft #${result.draft_id}). No stock was changed.`); }
+    if (!computed.some(item => item.buy > 0)) { setNotice('There are no purchase quantities in this plan yet. Set up an item or adjust a suggested quantity first.'); return; }
+    try {
+      if (!await savePeriod()) return;
+      const policiesSaved = await Promise.all(computed.filter(item => item.enabled && item.guest_driven).map(savePolicy));
+      if (policiesSaved.some(result => result !== true)) return;
+      const result = await api.post('/stock-planning/drafts', { expected_guests: Number(expectedGuests), period_label: period, lines: computed.map(item => ({ source_table: item.source_table, inventory_item_id: item.inventory_item_id, suggested_quantity: item.buy, price_per_unit: item.draftPrice, is_included: item.buy > 0 })) });
+      navigate('/needs', { state: { openReorderDraftId: result.draft_id } });
+    }
     catch (err) { setNotice(err?.error || 'Could not create draft.'); }
   };
   const addReceiptFiles = fileList => {
@@ -181,7 +195,7 @@ export default function ReorderPlanning({ preview = false }) {
     });
   };
   const extractReceipt = async () => {
-    if (!receiptFiles.length) { setNotice('Choose or take at least one receipt photo.'); return; }
+    if (!receiptFiles.length) { setNotice('Choose at least one receipt photo.'); return; }
     if (preview) { setNotice('Receipt AI requires the signed-in live API; this preview uses sample data.'); return; }
     const form = new FormData();
     receiptFiles.forEach(file => form.append('receipts', file));
@@ -237,18 +251,51 @@ export default function ReorderPlanning({ preview = false }) {
 
   return <div className="space-y-6 pb-10">
     <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-      <div><p className="text-xs font-black uppercase tracking-[.25em] text-[#A0604E]">Stock planning</p><h1 className="mt-2 text-3xl font-black text-slate-900">Reorder flags & draft</h1><p className="mt-2 max-w-3xl text-sm text-slate-500">See what is low, what may run short before delivery, and what to buy. Suggestions stay reviewable; this screen never places an order.</p></div>
-      <button onClick={createDraft} className="btn-primary inline-flex items-center justify-center gap-2"><ShoppingCart size={17}/> Create reorder draft</button>
+      <div><p className="text-xs font-black uppercase tracking-[.25em] text-[#A0604E]">Weekly shopping</p><h1 className="mt-2 text-3xl font-black text-slate-900">Plan next week’s shopping</h1><p className="mt-2 max-w-3xl text-sm text-slate-500">Enter expected guests, review the suggested quantities and budget, then save the reviewed list as a draft in Needs.</p></div>
+      <button onClick={createDraft} disabled={loading || preview} className="btn-primary inline-flex items-center justify-center gap-2 disabled:opacity-50"><ShoppingCart size={17}/> Save as reorder draft</button>
     </header>
     {notice && <div className={`rounded-2xl border px-4 py-3 text-sm ${preview ? 'border-blue-100 bg-blue-50 text-blue-800' : 'border-emerald-100 bg-emerald-50 text-emerald-800'}`}>{notice}</div>}
     {error && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Stock planning unavailable.</strong> {error}</div>}
 
     <section className="system-card p-5 md:p-7">
+      <div className="flex flex-wrap items-end gap-4">
+        <label className="min-w-[200px] flex-1 text-xs font-bold text-slate-600">Shopping week<input className="input-field mt-1" value={period} onChange={e => setPeriod(e.target.value)} placeholder="e.g. Week of 8 June" /></label>
+        <label className="w-full sm:w-48 text-xs font-bold text-slate-600">Expected guests<input className="input-field mt-1" type="number" min="0" max="30" step="1" value={expectedGuests} onChange={e => { setExpectedGuests(Math.min(30, Math.max(0, Number(e.target.value) || 0))); setRows(current => current.map(item => { const next = { ...item }; delete next.draftBuy; return next; })); }} /><span className="mt-1 block font-normal text-slate-400">Maximum occupancy is 30.</span></label>
+        <button className="btn-secondary inline-flex h-11 items-center justify-center gap-2" onClick={savePeriod}><Check size={16}/> Save week</button>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#FBF7F4] p-4 text-sm"><span><strong>{computed.filter(item => item.status !== 'setup').length}</strong> planned items · <strong>{computed.filter(item => item.status === 'setup').length}</strong> need setup</span><span className="text-xl font-black text-[#A0604E]">Estimated budget: KES {totalCost.toLocaleString()}</span></div>
+    </section>
+
+    <section className="system-card overflow-hidden">
+      <div className="flex flex-col gap-3 border-b border-slate-100 p-5 lg:flex-row lg:items-center lg:justify-between">
+        <div><h2 className="text-lg font-black">Shopping list by department</h2><p className="mt-1 text-xs text-slate-500">Quantities use saved stock units and item prices. Adjust this plan without changing the Kitchen item.</p></div>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <label className="relative"><Search className="absolute left-3 top-3.5 text-slate-400" size={16}/><input className="input-field h-11 pl-9" placeholder="Search items" value={search} onChange={e => setSearch(e.target.value)}/></label>
+          <select className="input-field h-11" value={department} onChange={e => setDepartment(e.target.value)}>{['All departments', ...new Set(rows.map(r => r.department))].map(v => <option key={v}>{v}</option>)}</select>
+          <select className="input-field h-11" value={filter} onChange={e => setFilter(e.target.value)}>{['All items','Needs attention','low','risk','watch','okay','setup'].map(v => <option value={v} key={v}>{({low:'Below minimum',risk:'Projected shortage',watch:'Buy to target',okay:'No buy',setup:'Setup needed'})[v] || v}</option>)}</select>
+        </div>
+      </div>
+      {loading ? <div className="p-12 text-center text-sm text-slate-500"><RefreshCw className="mx-auto mb-3 animate-spin"/>Loading inventory…</div> : <div className="divide-y divide-slate-100">
+        {filtered.map(item => <article key={item.id} className="grid gap-4 p-5 xl:grid-cols-[1.3fr_1fr_1.2fr_1.2fr] xl:items-center">
+          <div><div className="flex flex-wrap items-center gap-2"><h3 className="font-black text-slate-900">{item.name}</h3><span className={`rounded-full border px-2.5 py-1 text-[10px] font-black ${statusStyles[item.status]}`}>{statusLabels[item.status]}</span></div><div className="mt-1 text-xs text-slate-500">{item.department} · {item.category} · price KES {Number(item.unit_price || 0).toLocaleString()} / {item.unit}</div></div>
+          <div className="grid grid-cols-3 gap-2 text-xs"><div><div className="text-slate-400">On hand</div><strong>{item.quantity} {item.unit}</strong></div><div><div className="text-slate-400">Incoming</div><strong>{item.incoming} {item.unit}</strong></div><div><div className="text-slate-400">Expected use</div><strong>{item.forecast.toFixed(2)} {item.unit}</strong></div></div>
+          <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600"><span className="font-bold text-slate-800">Suggested buy: {item.buy.toFixed(2)} {item.unit}</span><span className="mt-1 block">Projected stock after expected use: {item.projected.toFixed(2)} {item.unit}{item.target > 0 ? ` · target ${item.target} ${item.unit}` : ''}</span></div>
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1"><label className="text-[11px] font-bold text-slate-500">This week’s buy quantity ({item.unit})<input className="input-field mt-1 h-10" type="number" min="0" step="0.001" value={item.buy} onChange={e => updateRow(item.id,{draftBuy:e.target.value})}/></label><label className="text-[11px] font-bold text-slate-500">Price used for this plan (KES / {item.unit})<input className="input-field mt-1 h-10" type="number" min="0" step="0.01" value={item.draftPrice} onChange={e => updateRow(item.id,{draftPrice:e.target.value})}/></label><strong className="text-right text-sm">Line estimate: KES {item.estimatedCost.toLocaleString()}</strong></div>
+          <div className="col-span-full flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3 text-xs text-slate-500"><label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={!!item.enabled} onChange={e => updatePolicyField(item,{enabled:e.target.checked})}/>Include in weekly plan</label><label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={!!item.guest_driven} onChange={e => updatePolicyField(item,{guest_driven:e.target.checked,guestDriven:e.target.checked})}/>Scale with guests</label><button onClick={() => setExpandedId(expandedId === item.id ? null : item.id)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-bold text-[#A0604E] hover:bg-orange-50" title="Set maximum occupancy usage"><Settings2 size={14}/> {item.guest_driven ? `${item.quantity_at_max_occupancy || 0} ${item.unit} for 30 guests` : 'Set 30-guest quantity'} <ChevronDown size={15}/></button></div>
+          {expandedId === item.id && <div className="col-span-full grid gap-3 rounded-xl border border-slate-100 bg-white p-3 sm:grid-cols-2 xl:grid-cols-4"><label className="text-[11px] font-bold text-slate-500">Quantity needed for 30 guests ({item.unit})<input className="input-field mt-1 h-10" type="number" min="0" step="0.001" value={item.quantity_at_max_occupancy || ''} onChange={e => updateRow(item.id,{quantity_at_max_occupancy:Number(e.target.value)})}/></label><div className="text-xs text-slate-500 sm:col-span-2">This is the only new per-item planning quantity. It uses the Kitchen item’s existing unit; its saved price and stock remain unchanged.</div><div className="flex items-end justify-end"><button className="btn-secondary h-10" onClick={() => savePolicy(item)}>Save item planning quantity</button></div></div>}
+        </article>)}
+        {!filtered.length && <div className="p-12 text-center text-sm text-slate-500">No items match these filters.</div>}
+      </div>}
+      <footer className="flex flex-col gap-2 border-t border-slate-100 bg-slate-50 p-4 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between"><span>Below minimum is a stock alert. Projected shortage includes this week’s estimated use.</span><span className="font-bold">Plan estimate · KES {totalCost.toLocaleString()}</span></footer>
+    </section>
+
+    <details className="system-card overflow-hidden">
+      <summary className="cursor-pointer list-none p-5 text-sm font-black">Receipt processing <span className="ml-2 font-normal text-slate-500">Optional separate task · review supplier receipts</span></summary>
+      <section className="border-t border-slate-100 p-5 md:p-7">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h2 className="text-lg font-black">Receipt scan</h2><p className="mt-1 max-w-3xl text-sm text-slate-500">Add up to four photos of the same receipt. Choose several images or take photos one at a time, then review every extracted line before posting.</p></div>
+        <div><h2 className="text-lg font-black">Receipt scan</h2><p className="mt-1 max-w-3xl text-sm text-slate-500">Add up to four photos of the same receipt from your device, then review every extracted line before posting.</p></div>
       </div>
       <input ref={receiptFileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={e => { addReceiptFiles(e.target.files); e.target.value = ''; }}/>
-      <input ref={receiptCameraInput} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={e => { addReceiptFiles(e.target.files); e.target.value = ''; }}/>
       <div className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
         <label className="min-w-0 text-xs font-bold text-slate-600">Receipt folder
           <input className="input-field mt-1 h-11" list="receipt-folder-options" maxLength={80} value={receiptFolder} onChange={e => setReceiptFolder(e.target.value)} placeholder="Type a folder or choose one" />
@@ -256,8 +303,7 @@ export default function ReorderPlanning({ preview = false }) {
         </label>
         <datalist id="receipt-folder-options">{receiptFolders.map(folder => <option key={folder} value={folder}/>)}</datalist>
       </div>
-      <div className="mt-3 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
-        <button type="button" onClick={() => receiptCameraInput.current?.click()} disabled={preview || receiptFiles.length >= MAX_RECEIPT_PHOTOS} className="btn-secondary inline-flex h-11 w-full items-center justify-center gap-2 px-4 disabled:opacity-50"><Camera size={16}/>Add camera photo</button>
+      <div className="mt-3 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
         <button type="button" onClick={() => receiptFileInput.current?.click()} disabled={preview || receiptFiles.length >= MAX_RECEIPT_PHOTOS} className="btn-secondary inline-flex h-11 w-full items-center justify-center gap-2 px-4 disabled:opacity-50"><FileUp size={16}/>Choose photos</button>
         <button type="button" onClick={extractReceipt} disabled={receiptBusy || preview || !receiptFiles.length} className="btn-primary inline-flex h-11 w-full items-center justify-center gap-2 px-4 disabled:opacity-50"><Sparkles size={16}/>{receiptBusy ? 'Reading photos…' : 'Scan receipt'}</button>
       </div>
@@ -290,54 +336,7 @@ export default function ReorderPlanning({ preview = false }) {
         </article>; })}</div>
         {receiptStatus === 'draft' && <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-white p-4 text-xs"><span className="text-slate-500">Subtotal {receiptDraft.subtotal ?? '—'} · Tax {receiptDraft.tax ?? '—'} · Total {receiptDraft.total ?? '—'} · {receiptMetadataSaved ? 'Receipt detail review saved.' : 'Confirm receipt details and line reviews before posting.'}</span><button onClick={postReceipt} disabled={!receiptId || receiptPosting || !receiptMetadataSaved || localStorage.getItem('swiss_side_role') !== 'admin'} className="btn-primary disabled:opacity-50">{receiptPosting ? 'Posting receipt…' : 'Admin: post reviewed receipt'}</button></div>}
       </div>}
-    </section>    <section className="grid gap-4 md:grid-cols-3">
-      <div className="system-card p-5"><div className="flex items-center justify-between text-sm font-bold text-slate-500">Needs attention <AlertTriangle className="text-rose-600" size={18}/></div><div className="mt-3 text-3xl font-black">{activeFlags}<span className="ml-2 text-sm font-semibold text-slate-400">items</span></div><div className="mt-2 text-xs text-slate-500">Below minimum or projected to run short</div></div>
-      <div className="system-card p-5"><div className="flex items-center justify-between text-sm font-bold text-slate-500">Estimated draft total <ShoppingCart className="text-[#A0604E]" size={18}/></div><div className="mt-3 text-3xl font-black">KES {totalCost.toLocaleString()}</div><div className="mt-2 text-xs text-slate-500">Estimate from last known pack prices</div></div>
-      <div className="system-card p-5"><div className="flex items-center justify-between text-sm font-bold text-slate-500">Planning period <TrendingDown className="text-blue-600" size={18}/></div><div className="mt-3 text-xl font-black">{period}</div><div className="mt-2 text-xs text-slate-500">Use aggregate guest-nights; no names or room numbers</div></div>
-    </section>
-
-    <section className="system-card p-5 md:p-7">
-      <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-lg font-black">Demand input</h2><p className="mt-1 text-sm text-slate-500">Only items explicitly marked guest-driven use guest-nights. Other items use their min/target policy.</p></div><span className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600"><Settings2 size={14}/> Manual input · Sheets not connected</span></div>
-      <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-5 sm:items-end">
-        <label className="text-xs font-bold text-slate-600">Planning period<input className="input-field mt-1" value={period} onChange={e => setPeriod(e.target.value)} /></label>
-        <label className="text-xs font-bold text-slate-600">Starts on<input className="input-field mt-1" type="date" value={startsOn} onChange={e => setStartsOn(e.target.value)} /></label>
-        <label className="text-xs font-bold text-slate-600">Expected delivery / period end<input className="input-field mt-1" type="date" min={startsOn} value={endsOn} onChange={e => setEndsOn(e.target.value)} /></label>
-        <label className="text-xs font-bold text-slate-600">Expected guest-nights<input className="input-field mt-1" type="number" min="0" max="30" step="1" value={guestNights} onChange={e => setGuestNights(Math.min(30, Math.max(0, Number(e.target.value) || 0)))} /><span className="mt-1 block font-normal text-slate-400">Enter the expected total, up to 30.</span></label>
-        <button className="btn-secondary inline-flex items-center justify-center gap-2" onClick={savePeriod}><Check size={16}/> Save inputs</button>
-      </div>
-    </section>
-
-    <section className="system-card overflow-hidden">
-      <div className="flex flex-col gap-3 border-b border-slate-100 p-5 lg:flex-row lg:items-center lg:justify-between">
-        <div><h2 className="text-lg font-black">Item flags</h2><p className="mt-1 text-xs text-slate-500">Low stock and projected demand are shown separately.</p></div>
-        <div className="grid gap-2 sm:grid-cols-3">
-          <label className="relative"><Search className="absolute left-3 top-3.5 text-slate-400" size={16}/><input className="input-field h-11 pl-9" placeholder="Search items" value={search} onChange={e => setSearch(e.target.value)}/></label>
-          <select className="input-field h-11" value={department} onChange={e => setDepartment(e.target.value)}>{['All departments', ...new Set(rows.map(r => r.department))].map(v => <option key={v}>{v}</option>)}</select>
-          <select className="input-field h-11" value={filter} onChange={e => setFilter(e.target.value)}>{['All items','Needs attention','low','risk','watch','okay','setup'].map(v => <option value={v} key={v}>{({low:'Below minimum',risk:'Projected shortage',watch:'Buy to target',okay:'No buy',setup:'Setup needed'})[v] || v}</option>)}</select>
-        </div>
-      </div>
-      {loading ? <div className="p-12 text-center text-sm text-slate-500"><RefreshCw className="mx-auto mb-3 animate-spin"/>Loading plan…</div> : <div className="divide-y divide-slate-100">
-        {filtered.map(item => <article key={item.id} className="grid gap-4 p-5 xl:grid-cols-[1.4fr_1fr_1.5fr_1.2fr] xl:items-center">
-          <div><div className="flex flex-wrap items-center gap-2"><h3 className="font-black text-slate-900">{item.name}</h3><span className={`rounded-full border px-2.5 py-1 text-[10px] font-black ${statusStyles[item.status]}`}>{statusLabels[item.status]}</span></div><div className="mt-1 text-xs text-slate-500">{item.department} · {item.category}</div></div>
-          <div className="grid grid-cols-3 gap-2 text-xs"><div><div className="text-slate-400">On hand</div><strong>{item.quantity} {item.unit}</strong></div><div><div className="text-slate-400">Due by period end</div><strong>{item.incoming} {item.unit}</strong>{item.uncounted_incoming_quantity > 0 && <span className="block text-amber-700">{item.uncounted_incoming_quantity} {item.unit} overdue, undated, or outside period; excluded</span>}</div><div><div className="text-slate-400">Minimum</div><strong>{item.minimum || '—'} {item.minimum ? item.unit : ''}</strong></div></div>
-          <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">{item.status === 'setup' ? <><CircleHelp size={15} className="mr-1 inline text-amber-600"/>Set minimum, target and pack size to calculate a suggestion.</> : item.status === 'okay' ? `Projected balance ${item.projected.toFixed(1)} ${item.unit}; target ${item.target} ${item.unit}. No buy suggested.` : <><span className="font-bold text-slate-800">{item.packs} pack{item.packs === 1 ? '' : 's'} · {item.buy} {item.unit}</span><span className="block mt-1">On hand + incoming − {item.forecast.toFixed(1)} {item.unit} estimated use = {item.projected.toFixed(1)} {item.unit}; target {item.target} {item.unit}. Pack size {item.pack} {item.unit}.</span></>}</div>
-          <div className="flex flex-wrap items-center gap-3 xl:justify-end"><span className="text-sm font-black">KES {Number(item.estimatedCost || 0).toLocaleString()}</span><label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><input type="checkbox" checked={!!item.enabled} onChange={e => updatePolicyField(item,{enabled:e.target.checked})}/>Include in reorder</label><label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><input type="checkbox" checked={!!item.guestDriven} onChange={e => updatePolicyField(item,{guestDriven:e.target.checked})}/>Guest-driven</label><button onClick={() => setExpandedId(expandedId === item.id ? null : item.id)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100" title="Configure item rule" aria-label={`Configure ${item.name}`}><ChevronDown size={17}/></button></div>
-          {expandedId === item.id && <div className="col-span-full grid gap-3 rounded-xl border border-slate-100 bg-white p-3 sm:grid-cols-3 xl:grid-cols-6">
-            <label className="text-[11px] font-bold text-slate-500">Minimum<input className="input-field mt-1 h-10" type="number" min="0" value={item.minimum} onChange={e => updateRow(item.id,{minimum:Number(e.target.value)})}/></label>
-            <label className="text-[11px] font-bold text-slate-500">Target<input className="input-field mt-1 h-10" type="number" min="0" value={item.target} onChange={e => updateRow(item.id,{target:Number(e.target.value)})}/></label>
-            <label className="text-[11px] font-bold text-slate-500">Supplier pack size<input className="input-field mt-1 h-10" type="number" min="0.001" step="0.001" value={item.pack} onChange={e => updateRow(item.id,{pack:Number(e.target.value)})}/></label>
-            <label className="text-[11px] font-bold text-slate-500">Pack price (KES)<input className="input-field mt-1 h-10" type="number" min="0" step="0.01" value={item.pack_price ?? item.price} onChange={e => updateRow(item.id,{pack_price:Number(e.target.value),price:Number(e.target.value)})}/></label>
-            <label className="text-[11px] font-bold text-slate-500">Use / guest-night<input className="input-field mt-1 h-10" type="number" min="0" step="0.001" disabled={!item.guestDriven} value={item.use_per_guest_night ?? item.rate} onChange={e => updateRow(item.id,{use_per_guest_night:Number(e.target.value),rate:Number(e.target.value)})}/></label>
-            <label className="text-[11px] font-bold text-slate-500">Incoming quantity ({item.unit})<input className="input-field mt-1 h-10" type="number" min="0.001" step="0.001" value={item.incomingAdd || ''} onChange={e => updateRow(item.id,{incomingAdd:e.target.value})}/></label>
-            <label className="text-[11px] font-bold text-slate-500">Expected delivery date<input className="input-field mt-1 h-10" type="date" value={item.incomingDate || ''} onChange={e => updateRow(item.id,{incomingDate:e.target.value})}/></label>
-            <label className="text-[11px] font-bold text-slate-500">Order / supplier reference<input className="input-field mt-1 h-10" value={item.incomingReference || ''} onChange={e => updateRow(item.id,{incomingReference:e.target.value})}/></label>
-            <div className="col-span-full flex flex-wrap justify-end gap-2"><button className="btn-secondary h-10" onClick={() => addIncoming(item)}>Record expected delivery</button><button className="btn-secondary h-10" onClick={() => savePolicy(item)}>Save reorder settings</button></div>
-            {!!item.incoming_entries?.length && <div className="col-span-full space-y-2"><h4 className="text-xs font-black">Open expected deliveries</h4>{item.incoming_entries.map(entry => <div key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-3 text-xs"><span>{entry.quantity_base_unit} {item.unit} expected {entry.expected_on ? `on ${String(entry.expected_on).slice(0,10)}` : 'date not set'} · {entry.reference_label || `Entry #${entry.id}`}</span><span className="flex gap-2"><button className="font-bold text-emerald-700" onClick={() => closeIncoming(item,entry,'received')}>Close after stock is received</button><button className="font-bold text-rose-700" onClick={() => closeIncoming(item,entry,'cancelled')}>Cancel expected delivery</button></span></div>)}</div>}
-          </div>}
-        </article>)}
-        {!filtered.length && <div className="p-12 text-center text-sm text-slate-500">No items match these filters.</div>}
-      </div>}
-      <footer className="flex flex-col gap-2 border-t border-slate-100 bg-slate-50 p-4 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between"><span><AlertTriangle size={14} className="mr-1 inline text-amber-600"/>“Below minimum” is a stock alert. “Projected shortage” includes expected use before delivery.</span><span className="font-bold">Draft estimate · KES {totalCost.toLocaleString()}</span></footer>
-    </section>
+      </section>
+    </details>
   </div>;
 }

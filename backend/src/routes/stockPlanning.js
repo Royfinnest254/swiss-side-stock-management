@@ -275,15 +275,16 @@ function positiveNumber(value) {
   return Number.isFinite(number) && number >= 0 ? number : null;
 }
 
-function calculate(item, guestNights) {
-  const configured = item.enabled && item.minimum > 0 && item.target > item.minimum && item.pack_size > 0;
-  if (!configured) return { status: 'setup', forecast_use: 0, projected_quantity: item.quantity + item.incoming_quantity, suggested_packs: 0, suggested_quantity: 0, estimated_cost: 0 };
-  const forecastUse = item.guest_driven ? item.use_per_guest_night * guestNights : 0;
+function calculate(item, expectedGuests) {
+  const rate = Number(item.quantity_at_max_occupancy || 0);
+  const configured = item.enabled && (!item.guest_driven || rate > 0);
+  if (!configured) return { status: 'setup', forecast_use: 0, projected_quantity: item.quantity + item.incoming_quantity, suggested_quantity: 0, estimated_cost: 0 };
+  const forecastUse = item.guest_driven ? rate * expectedGuests / 30 : 0;
   const projected = Math.max(0, item.quantity + item.incoming_quantity - forecastUse);
-  const packs = Math.ceil(Math.max(0, item.target - projected) / item.pack_size);
-  const suggested = packs * item.pack_size;
-  const status = item.quantity < item.minimum ? 'low' : projected < item.minimum ? 'risk' : suggested > 0 ? 'watch' : 'okay';
-  return { status, forecast_use: forecastUse, projected_quantity: projected, suggested_packs: packs, suggested_quantity: suggested, estimated_cost: packs * item.pack_price };
+  const requiredClosingStock = item.target > 0 ? item.target : 0;
+  const suggested = Math.max(0, requiredClosingStock - projected);
+  const status = item.minimum > 0 && item.quantity < item.minimum ? 'low' : item.minimum > 0 && projected < item.minimum ? 'risk' : suggested > 0 ? 'watch' : 'okay';
+  return { status, forecast_use: forecastUse, projected_quantity: projected, suggested_quantity: suggested, estimated_cost: suggested * (item.unit_price || 0) };
 }
 
 router.get('/overview', async (req, res) => {
@@ -304,19 +305,20 @@ router.get('/overview', async (req, res) => {
     `).join(' UNION ALL ');
     const [rows] = await pool.query(`
       SELECT inv.*, p.enabled, p.minimum_quantity, p.target_quantity, p.pack_size, p.pack_price,
+        p.quantity_at_max_occupancy,
         p.guest_driven, p.use_per_guest_night,
         COALESCE(p.enabled, inv.legacy_enabled) AS effective_enabled,
         COALESCE(p.minimum_quantity, inv.legacy_minimum) AS effective_minimum,
         COALESCE(p.target_quantity, inv.legacy_target) AS effective_target,
         COALESCE(p.pack_size, 1) AS effective_pack_size,
-        COALESCE(p.pack_price, inv.legacy_price) AS effective_pack_price,
+        inv.legacy_price AS effective_unit_price,
         COALESCE(p.guest_driven, 0) AS effective_guest_driven,
         COALESCE(p.use_per_guest_night, 0) AS effective_rate
       FROM (${selects}) inv
       LEFT JOIN inventory_planning_policies p ON p.source_table = inv.source_table AND p.inventory_item_id = inv.id
       ORDER BY inv.department, inv.name
     `);
-    const [[planningPeriod]] = await pool.query("SELECT period_label, guest_nights, DATE_FORMAT(starts_on, '%Y-%m-%d') AS starts_on, DATE_FORMAT(ends_on, '%Y-%m-%d') AS ends_on FROM inventory_planning_periods WHERE period_key = 'active' LIMIT 1");
+    const [[planningPeriod]] = await pool.query("SELECT period_label, expected_guests, guest_nights, DATE_FORMAT(starts_on, '%Y-%m-%d') AS starts_on, DATE_FORMAT(ends_on, '%Y-%m-%d') AS ends_on FROM inventory_planning_periods WHERE period_key = 'active' LIMIT 1");
     const [incomingRows] = await pool.query("SELECT id, source_table, inventory_item_id, quantity_base_unit, DATE_FORMAT(expected_on, '%Y-%m-%d') AS expected_on, reference_label, status FROM inventory_planning_incoming WHERE status = 'confirmed' ORDER BY expected_on, id");
     const incomingMap = new Map();
     for (const incoming of incomingRows) {
@@ -325,7 +327,7 @@ router.get('/overview', async (req, res) => {
       entries.push(incoming);
       incomingMap.set(key, entries);
     }
-    const guestNights = Number(planningPeriod?.guest_nights || 0);
+    const guestCount = Number(planningPeriod?.expected_guests ?? planningPeriod?.guest_nights ?? 0);
     const todayIso = new Date().toISOString().slice(0, 10);
     const dateString = value => value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10);
     const horizonIso = planningPeriod?.ends_on ? dateString(planningPeriod.ends_on) : new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
@@ -339,13 +341,13 @@ router.get('/overview', async (req, res) => {
         incoming_quantity: availableIncoming.reduce((sum, entry) => sum + Number(entry.quantity_base_unit || 0), 0),
         uncounted_incoming_quantity: incomingEntries.filter(entry => !entry.expected_on || entry.expected_on < todayIso || entry.expected_on > horizonIso).reduce((sum, entry) => sum + Number(entry.quantity_base_unit || 0), 0),
         enabled: Boolean(row.effective_enabled) && row.item_type === 'stocked', minimum: Number(row.effective_minimum || 0),
-        target: Number(row.effective_target || 0), pack_size: Number(row.effective_pack_size || 0),
-        pack_price: Number(row.effective_pack_price || 0), guest_driven: Boolean(row.effective_guest_driven),
-        use_per_guest_night: Number(row.effective_rate || 0), rate: Number(row.effective_rate || 0), pack: Number(row.effective_pack_size || 0), price: Number(row.effective_pack_price || 0),
+        target: Number(row.effective_target || 0), unit_price: Number(row.effective_unit_price || 0),
+        guest_driven: Boolean(row.effective_guest_driven), quantity_at_max_occupancy: Number(row.quantity_at_max_occupancy || 0),
+        use_per_guest_night: Number(row.effective_rate || 0), rate: Number(row.quantity_at_max_occupancy || 0),
       };
-      return { ...item, ...calculate(item, guestNights) };
+      return { ...item, ...calculate(item, guestCount) };
     });
-    res.json({ items, planning_period: planningPeriod ? { ...planningPeriod, guest_nights: guestNights } : null });
+    res.json({ items, planning_period: planningPeriod ? { ...planningPeriod, expected_guests: guestCount } : null });
   } catch (err) {
     console.error('[Stock planning overview]', err.code || 'SQL_ERROR', err.message);
     res.status(503).json({ error: 'Stock planning could not load. Check the database connection and required database objects; the backend log contains the specific SQL error.' });
@@ -353,17 +355,17 @@ router.get('/overview', async (req, res) => {
 });
 
 router.put('/period', async (req, res) => {
-  const guestNights = positiveNumber(req.body.guest_nights);
+  const expectedGuests = positiveNumber(req.body.expected_guests ?? req.body.guest_nights);
   const label = String(req.body.label || '').trim();
   const startsOn = req.body.starts_on || null;
   const endsOn = req.body.ends_on || null;
   const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
-  if (guestNights === null || !Number.isInteger(guestNights) || guestNights > 30 || !label || label.length > 120 || (startsOn && !validDate(startsOn)) || (endsOn && !validDate(endsOn)) || (startsOn && endsOn && startsOn > endsOn)) return res.status(400).json({ error: 'Enter a valid planning period and date range, with guest-nights from 0 to 30.' });
+  if (expectedGuests === null || !Number.isInteger(expectedGuests) || expectedGuests > 30 || !label || label.length > 120 || (startsOn && !validDate(startsOn)) || (endsOn && !validDate(endsOn)) || (startsOn && endsOn && startsOn > endsOn)) return res.status(400).json({ error: 'Enter a valid shopping week and expected guest count from 0 to 30.' });
   try {
-    await pool.query(`INSERT INTO inventory_planning_periods (period_key, period_label, guest_nights, starts_on, ends_on, updated_by)
-      VALUES ('active', ?, ?, COALESCE(?, CURDATE()), COALESCE(?, DATE_ADD(CURDATE(), INTERVAL 7 DAY)), ?)
-      ON DUPLICATE KEY UPDATE period_label = VALUES(period_label), guest_nights = VALUES(guest_nights), starts_on = VALUES(starts_on), ends_on = VALUES(ends_on), updated_by = VALUES(updated_by), updated_at = NOW()`,
-    [label, guestNights, req.body.starts_on || null, req.body.ends_on || null, req.user.id]);
+    await pool.query(`INSERT INTO inventory_planning_periods (period_key, period_label, expected_guests, guest_nights, starts_on, ends_on, updated_by)
+      VALUES ('active', ?, ?, ?, COALESCE(?, CURDATE()), COALESCE(?, DATE_ADD(CURDATE(), INTERVAL 7 DAY)), ?)
+      ON DUPLICATE KEY UPDATE period_label = VALUES(period_label), expected_guests = VALUES(expected_guests), guest_nights = VALUES(guest_nights), starts_on = VALUES(starts_on), ends_on = VALUES(ends_on), updated_by = VALUES(updated_by), updated_at = NOW()`,
+    [label, expectedGuests, expectedGuests, req.body.starts_on || null, req.body.ends_on || null, req.user.id]);
     res.json({ success: true });
   } catch (err) {
     console.error('[Stock planning period]', err.message);
@@ -380,18 +382,19 @@ router.put('/policy/:sourceTable/:itemId', async (req, res) => {
   const packSize = positiveNumber(req.body.pack_size);
   const packPrice = positiveNumber(req.body.pack_price);
   const rate = positiveNumber(req.body.use_per_guest_night ?? 0);
-  if (!source || !Number.isInteger(itemId) || itemId < 1 || minimum === null || target === null || packSize === null || packPrice === null || rate === null || packSize <= 0 || (req.body.enabled && target <= minimum)) {
-    return res.status(400).json({ error: 'Check the item and its minimum, target, pack size, and price.' });
+  const maxOccupancyQuantity = req.body.quantity_at_max_occupancy == null || req.body.quantity_at_max_occupancy === '' ? 0 : positiveNumber(req.body.quantity_at_max_occupancy);
+  if (!source || !Number.isInteger(itemId) || itemId < 1 || minimum === null || target === null || packSize === null || packPrice === null || rate === null || maxOccupancyQuantity === null) {
+    return res.status(400).json({ error: 'Check the item and enter valid non-negative planning quantities.' });
   }
   try {
     const [[item]] = await pool.query(`SELECT id, item_type FROM \`${source.table}\` WHERE id = ? AND is_active = 1 AND COALESCE(is_folder, 0) = 0 LIMIT 1`, [itemId]);
     if (!item) return res.status(404).json({ error: 'Active inventory item not found.' });
     if (req.body.enabled && item.item_type !== 'stocked') return res.status(400).json({ error: 'Only counted stock items can be included in automatic reorder.' });
     await pool.query(`INSERT INTO inventory_planning_policies
-      (source_table, inventory_item_id, enabled, minimum_quantity, target_quantity, pack_size, pack_price, guest_driven, use_per_guest_night, updated_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), minimum_quantity = VALUES(minimum_quantity), target_quantity = VALUES(target_quantity), pack_size = VALUES(pack_size), pack_price = VALUES(pack_price), guest_driven = VALUES(guest_driven), use_per_guest_night = VALUES(use_per_guest_night), updated_by = VALUES(updated_by), updated_at = NOW()`,
-    [sourceTable, itemId, req.body.enabled ? 1 : 0, minimum, target, packSize, packPrice, req.body.guest_driven ? 1 : 0, rate, req.user.id]);
+      (source_table, inventory_item_id, enabled, minimum_quantity, target_quantity, pack_size, pack_price, guest_driven, use_per_guest_night, quantity_at_max_occupancy, updated_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), minimum_quantity = VALUES(minimum_quantity), target_quantity = VALUES(target_quantity), pack_size = VALUES(pack_size), pack_price = VALUES(pack_price), guest_driven = VALUES(guest_driven), use_per_guest_night = VALUES(use_per_guest_night), quantity_at_max_occupancy = VALUES(quantity_at_max_occupancy), updated_by = VALUES(updated_by), updated_at = NOW()`,
+    [sourceTable, itemId, req.body.enabled ? 1 : 0, minimum, target, packSize, packPrice, req.body.guest_driven ? 1 : 0, rate, maxOccupancyQuantity, req.user.id]);
     res.json({ success: true });
   } catch (err) {
     console.error('[Stock planning policy]', err.message);
@@ -432,8 +435,8 @@ router.patch('/incoming/:incomingId/status', async (req, res) => {
 });
 
 router.post('/drafts', async (req, res) => {
-  const guestNights = positiveNumber(req.body.guest_nights);
-  if (guestNights === null || !Number.isInteger(guestNights) || guestNights > 30 || !Array.isArray(req.body.lines)) return res.status(400).json({ error: 'Invalid planning snapshot. Guest-nights must be a whole number from 0 to 30.' });
+  const expectedGuests = positiveNumber(req.body.expected_guests ?? req.body.guest_nights);
+  if (expectedGuests === null || !Number.isInteger(expectedGuests) || expectedGuests > 30 || !Array.isArray(req.body.lines)) return res.status(400).json({ error: 'Enter expected guests as a whole number from 0 to 30 and provide the reviewed list.' });
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
@@ -441,10 +444,10 @@ router.post('/drafts', async (req, res) => {
     // Use the established Needs > Reorder Draft workflow as the one purchasing
     // destination. The separate inventory_purchase_plans tables are legacy
     // snapshots and are deliberately not populated by this action.
-    const periodLabel = String(req.body.period_label || 'Next delivery cycle').slice(0, 120);
+    const periodLabel = String(req.body.period_label || 'Next week').slice(0, 100);
     const [listResult] = await connection.query(
       "INSERT INTO shopping_lists (name, status, list_type) VALUES (?, 'Draft', 'reorder')",
-      [`Stock plan · ${periodLabel} · ${new Date().toISOString().slice(0, 10)}`]
+      [`Weekly shopping · ${periodLabel} · ${expectedGuests} guests`]
     );
     const draftId = listResult.insertId;
     for (const line of req.body.lines) {
@@ -455,29 +458,33 @@ router.post('/drafts', async (req, res) => {
           COALESCE(p.enabled, i.auto_reorder_enabled, 0) AS enabled,
           COALESCE(p.minimum_quantity, i.reorder_level, 0) AS minimum_quantity,
           COALESCE(p.target_quantity, i.reorder_target, 0) AS target_quantity,
-          COALESCE(p.pack_size, 1) AS pack_size,
-          COALESCE(p.pack_price, i.unit_price, 0) AS pack_price,
+          COALESCE(i.unit_price, 0) AS unit_price,
           COALESCE(p.guest_driven, 0) AS guest_driven,
-          COALESCE(p.use_per_guest_night, 0) AS use_per_guest_night
+          COALESCE(p.use_per_guest_night, 0) AS use_per_guest_night,
+          COALESCE(p.quantity_at_max_occupancy, 0) AS quantity_at_max_occupancy
         FROM \`${source.table}\` i
         LEFT JOIN inventory_planning_policies p ON p.source_table = ? AND p.inventory_item_id = i.id
         WHERE i.id = ? AND i.is_active = 1 AND COALESCE(i.is_folder, 0) = 0 LIMIT 1`, [source.table, inventoryItemId]);
       const inventoryItem = record;
       if (!inventoryItem) continue;
       const [[incoming]] = await connection.query("SELECT COALESCE(SUM(quantity_base_unit),0) AS quantity FROM inventory_planning_incoming WHERE source_table = ? AND inventory_item_id = ? AND status = 'confirmed' AND expected_on >= CURDATE() AND expected_on <= COALESCE(?, DATE_ADD(CURDATE(), INTERVAL 7 DAY))", [source.table, inventoryItemId, period?.ends_on || null]);
-      const values = calculate({ quantity: Number(inventoryItem.quantity) || 0, incoming_quantity: Number(incoming.quantity) || 0, enabled: Boolean(inventoryItem.enabled) && inventoryItem.item_type === 'stocked', minimum: Number(inventoryItem.minimum_quantity), target: Number(inventoryItem.target_quantity), pack_size: Number(inventoryItem.pack_size), pack_price: Number(inventoryItem.pack_price), guest_driven: Boolean(inventoryItem.guest_driven), use_per_guest_night: Number(inventoryItem.use_per_guest_night) }, guestNights);
-      if (values.suggested_quantity <= 0) continue;
+      const values = calculate({ quantity: Number(inventoryItem.quantity) || 0, incoming_quantity: Number(incoming.quantity) || 0, enabled: Boolean(inventoryItem.enabled) && inventoryItem.item_type === 'stocked', minimum: Number(inventoryItem.minimum_quantity), target: Number(inventoryItem.target_quantity), unit_price: Number(inventoryItem.unit_price), guest_driven: Boolean(inventoryItem.guest_driven), quantity_at_max_occupancy: Number(inventoryItem.quantity_at_max_occupancy) }, expectedGuests);
+      const requestedLine = req.body.lines.find(candidate => candidate.source_table === source.table && Number(candidate.inventory_item_id) === inventoryItem.id);
+      if (requestedLine?.is_included === false) continue;
+      const editedQuantity = requestedLine && requestedLine.suggested_quantity !== undefined ? positiveNumber(requestedLine.suggested_quantity) : values.suggested_quantity;
+      const editedPrice = requestedLine && requestedLine.price_per_unit !== undefined ? positiveNumber(requestedLine.price_per_unit) : Number(inventoryItem.unit_price || 0);
+      if (editedQuantity === null || editedPrice === null || editedQuantity <= 0) continue;
       const unit = inventoryItem.unit || 'each';
-      const unitPrice = Number(inventoryItem.pack_price || 0) / Math.max(Number(inventoryItem.pack_size || 1), 0.001);
-      const reason = `${values.status}; on hand ${Number(inventoryItem.quantity) || 0} ${unit}, incoming ${Number(incoming.quantity) || 0} ${unit}, forecast use ${values.forecast_use} ${unit}, projected ${values.projected_quantity} ${unit}, target ${inventoryItem.target_quantity} ${unit}, pack ${inventoryItem.pack_size} ${unit}. Guest-nights: ${guestNights}.`;
+      const priceOverridden = Math.abs(editedPrice - Number(inventoryItem.unit_price || 0)) > 0.0001;
+      const reason = `Weekly estimate for ${expectedGuests} guests; expected use ${values.forecast_use.toFixed(3)} ${unit}; on hand ${Number(inventoryItem.quantity) || 0} ${unit}; confirmed incoming ${Number(incoming.quantity) || 0} ${unit}; projected stock ${values.projected_quantity.toFixed(3)} ${unit}. ${priceOverridden ? 'Price overridden for this draft.' : 'Price from inventory item.'}`;
       await connection.query(`INSERT INTO shopping_list_items
         (list_id, name, department, suggested_quantity, unit, price_per_unit, total_cost, is_manual, notes, module, inventory_item_id, source_table, is_edited, is_included)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, 1)`,
-      [draftId, inventoryItem.name, source.department, values.suggested_quantity, unit, unitPrice,
-        values.suggested_quantity * unitPrice, reason, source.department, inventoryItem.id, source.table]);
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 1, 1)`,
+      [draftId, inventoryItem.name, source.department, editedQuantity, unit, editedPrice,
+        editedQuantity * editedPrice, reason, source.department, inventoryItem.id, source.table]);
     }
     await connection.commit();
-    res.status(201).json({ success: true, draft_id: draftId, draft_name: `Stock plan · ${periodLabel}`, message: 'Reorder draft created in Needs. No stock balance was changed.' });
+    res.status(201).json({ success: true, draft_id: draftId, draft_name: `Weekly shopping · ${periodLabel} · ${expectedGuests} guests`, message: 'Weekly shopping plan saved in Needs. No stock balance was changed.' });
   } catch (err) {
     await connection.rollback();
     console.error('[Stock planning draft]', err.message);
