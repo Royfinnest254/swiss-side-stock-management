@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Menu, LogOut, ArrowLeft } from 'lucide-react';
+import { Menu, LogOut, ArrowLeft, Plus } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import api from '../lib/api';
@@ -87,6 +87,7 @@ export default function TopBar({ onMenuClick, preview = false, previewTitle = nu
       </div>
 
       <div className="flex items-center gap-2 md:gap-4">
+        {!preview&&<button type="button" onClick={()=>navigate('/needs?new=request')} className="btn-secondary inline-flex items-center gap-1 px-3 py-2" aria-label="Log request"><Plus size={16}/><span className="hidden sm:inline text-xs font-bold">Log request</span></button>}
         {/* Name + Role */}
         <div className="hidden md:flex flex-col text-right">
           <span className="text-[13px] font-bold text-[#1A1A1A] leading-tight">{displayName}</span>

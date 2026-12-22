@@ -16,7 +16,7 @@ const MENU_ITEMS = [
   { label: 'Accommodation', path: '/accommodation', icon: Home },
   { label: 'Needs', path: '/needs', icon: ClipboardList },
   { label: 'Weekly Shopping', path: '/kitchen-planning', icon: ShoppingCart },
-  { label: 'Stock tools & receipts', path: '/stock-planning', icon: ListChecks },
+  { label: 'Daily Entry', path: '/daily-entry', icon: ListChecks },
   { label: 'General Supplies', path: '/general-supplies', icon: Folder },
   { label: 'Usage Tracking', path: '/usage-tracking', icon: Activity },
   { label: 'Reports', path: '/reports', icon: BarChart3 },
@@ -74,7 +74,7 @@ export default function Sidebar({ setSidebarOpen, isMobile, preview = false, onP
         {MENU_ITEMS.map((item) => (
           <div key={item.path} className="relative group">
             {preview ? (() => {
-              const target = item.path === '/dashboard' ? 'dashboard' : item.path === '/stock-planning' ? 'reorder' : item.path === '/kitchen-planning' ? 'weekly-shopping' : item.path.slice(1);
+              const target = item.path === '/dashboard' ? 'dashboard' : item.path === '/kitchen-planning' ? 'weekly-shopping' : item.path.slice(1);
               const active = activePreview === target;
               return <button type="button" className={`${navItemClass({ isActive: active })} w-full text-left`} onClick={() => { onPreviewNavigate(target); if (isMobile) setSidebarOpen(false); }}>
               <item.icon size={18} className="flex-shrink-0" />

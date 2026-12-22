@@ -66,6 +66,8 @@ export default function Dashboard() {
   const [inventoryResults, setInventoryResults] = useState([]);
   const [searchingInventory, setSearchingInventory] = useState(false);
   const [inventorySearchError, setInventorySearchError] = useState(false);
+  const [planning, setPlanning] = useState(null);
+  const [planningError, setPlanningError] = useState(false);
   const [data, setData] = useState({
     stock: { total: 0, low_stock: 0 },
     maintenance: { pending: 0 },
@@ -80,6 +82,7 @@ export default function Dashboard() {
   const fetchData = async () => {
     try {
       setLoading(true);
+      api.get('/kitchen-planning/summary').then(p=>{setPlanning(p);setPlanningError(false);}).catch(()=>setPlanningError(true));
       const [summary, metrics, lowStock, maintenance, needs] = await Promise.all([
         api.get('/dashboard'),
         api.get('/dashboard/metrics'),
@@ -113,16 +116,16 @@ export default function Dashboard() {
   useEffect(() => {
     const query = inventoryQuery.trim();
     if (!query) {
-      setInventoryResults([]);
-      setSearchingInventory(false);
-      setInventorySearchError(false);
-      return undefined;
+      const reset=setTimeout(()=>{
+        setInventoryResults([]);setSearchingInventory(false);setInventorySearchError(false);
+      },0);
+      return ()=>clearTimeout(reset);
     }
 
     let cancelled = false;
-    setSearchingInventory(true);
-    setInventorySearchError(false);
     const timer = setTimeout(async () => {
+      setSearchingInventory(true);
+      setInventorySearchError(false);
       try {
         const results = await api.get(`/dashboard/inventory-search?q=${encodeURIComponent(query)}`);
         if (!cancelled) setInventoryResults(Array.isArray(results) ? results : []);
@@ -222,6 +225,23 @@ export default function Dashboard() {
             </button>
           </div>
           {loading && <Loader2 className="animate-spin text-[#A0604E]" size={16} />}
+        </div>
+        <div className="mb-6 grid gap-4 md:grid-cols-2">
+          <div className="system-card space-y-2 p-5">
+            <h2 className="font-black text-slate-800">Upcoming kitchen budget</h2>
+            {planningError?<p className="text-sm text-amber-700">Planning summary unavailable.</p>:planning?.plan?
+              <><p>{planning.plan.name} · {planning.plan.start} – {planning.plan.end}</p>
+              <p className="font-bold">KES {Number(planning.plan.total||0).toLocaleString()} {planning.plan.incomplete?'· Incomplete':planning.plan.sent?'· Sent to Needs':'· Draft'}</p></>:
+              <p className="text-sm text-slate-500">No upcoming saved budget.</p>}
+            <button className="btn-secondary" onClick={()=>navigate('/kitchen-planning')}>Open Weekly Shopping</button>
+          </div>
+          <div className="system-card space-y-2 p-5">
+            <h2 className="font-black text-slate-800">Stock count & requests</h2>
+            <p className="text-sm">Last count · {planning?.last_counted?new Date(planning.last_counted).toLocaleDateString():'No count recorded'}</p>
+            <p className="text-sm">Pending requests · {planning?.pending_requests??'—'}</p>
+            <div className="flex flex-wrap gap-2"><button className="btn-secondary" onClick={()=>navigate('/daily-entry?tab=counts')}>Enter counts</button>
+            <button className="btn-secondary" onClick={()=>navigate('/needs')}>Open Needs</button></div>
+          </div>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           <StatCard label="Total Items" value={data.stock.total} description="Items across suite" color="#639922" loading={loading} />

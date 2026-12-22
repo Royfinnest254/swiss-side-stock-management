@@ -1,69 +1,65 @@
-# Kitchen planning and weekly shopping
+# Weekly Shopping and Daily Entry
 
-## Setup
+## Database setup
 
-Back up the database and select the Swiss Side database in phpMyAdmin. Run
-`backend/sql/kitchen-planning-schema.sql` manually. The script creates four
-tables and leaves existing inventory records unchanged.
+Back up the database and select the Swiss Side database in phpMyAdmin.
+Run kitchen-planning-schema.sql from backend/sql manually. It creates the four
+planning tables. For manual purchases and spending reports, also run
+manual-purchases-schema.sql. Both scripts leave existing tables unchanged.
+Run needs-unit-upgrade.sql once on MariaDB to preserve request units in Needs.
+Existing receipt tables must already contain the columns shown in that script.
+Check their structure before deployment if they were created by an older version.
 
-The existing shopping list and receipt workflows must also be installed.
-For installations missing those tables, review `backend/sql/README.md` and
-`backend/sql/stock-planning-schema.sql` before deployment. The application
-also expects the existing department inventory and shopping list columns
-aligned by the application's existing startup process.
+The existing inventory, transaction, needs and shopping-list tables and their
+application-aligned columns are required. No new AI key is needed.
 
-Restart the backend after updating the application. The new signed-in page
-is Weekly Shopping, at `/kitchen-planning`.
+## Workflow
 
-## First setup
+1. In Weekly Shopping, open Menu calendar. Download a day, week or month CSV
+   template. Enter one dish per date and meal. Import, review, name and save.
+   Monthly files are stored as separate Monday–Sunday weeks.
+2. In Recipes, download the recipe template or enter batch quantities against
+   existing Kitchen inventory. Have the chef verify each recipe and save.
+3. Select the menu in Weekly budget. Enter daily guests up to 30. Adjust meal
+   covers and serving shares where needed. Confirm the serving shares.
+4. Add low-stock suggestions for other departments and match any open requests
+   to stock items. Enter only quantities additional to the calculated need.
+5. Calculate and review. Adjust buy quantities and prices, or download and
+   reimport the shopping CSV. Recalculate after changes. Save a draft or
+   confirm review and send to Needs.
+6. Open the linked list in Needs to print or manage purchasing. Avoid recording
+   the same stock increase twice through Needs and Daily Entry.
 
-1. Open Menu calendar. Import a December example, create a blank week,
-   copy an existing week, or upload a Date, Meal, Dish CSV. Review the
-   imported spelling and save the library.
-2. Open Recipes. Choose each dish, enter its batch yield and ingredient
-   quantities in the existing Kitchen item's stock unit. Have the chef
-   verify the recipe and save the library. Editing a recipe clears approval.
-3. Open Weekly budget. Select the menu and its Monday start date. Enter daily
-   guests up to 30. Full board uses the daily counts for all three meals.
-   Turn it off to enter meal exceptions.
-4. Review the serving shares. The initial 100% is an assumption. Set a dish
-   to 0% for items that are not offered as servings, or to a suitable share
-   for buffet options. Confirm the shares after review.
-5. Add extra items or low-stock suggestions for other departments as needed.
-   Calculate, inspect ingredient sources and stock, then adjust purchase
-   quantities and prices. Recalculate after edits.
-6. Save a draft or confirm review and send to Needs. The sent list is created
-   once and linked to its saved budget. If stock, prices or the library change
-   before sending, calculate and review again.
+## Daily Entry
 
-## Counts and receipts
+Stock counts offers count sheets in PDF and CSV. Fill Actual, upload and review,
+or enter counts directly. Blank counts do not change stock. Posting fails if
+stock changed since the count was prepared.
 
-Stock counts provides PDF and CSV downloads. Enter counts directly or upload
-the completed CSV, review and confirm posting. Blank counts leave stock
-unchanged. A count is rejected if the recorded stock changed since the
-download or screen load. Count sessions retain the old and new balances.
+Purchases records manually entered mixed-department purchases. Enter packs,
+stock units per pack and the printed line total. Review the calculated unit
+price and optional printed grand total. An administrator posts the purchase.
+Unusual prices are flagged for explicit confirmation. The last three posted
+purchase prices are averaged for the inventory unit price. No receipt images
+are accepted or sent to an AI provider.
 
-Receipts accepts mixed departments. Enter the number of packs, stock units
-per pack and printed line total. Save a draft and review it in Stock tools.
-An administrator posts the reviewed receipt. Photo upload remains in
-Stock tools. No camera capture is added.
+Master items provides an administrator CSV import for new items and opening
+balances. Existing names are rejected. Review spelling, units and department
+before confirming. Existing duplicates must be reviewed and reconciled manually.
 
-## Spending
+Requests opens the Needs request form. Open requests can be included explicitly
+in a budget after matching the correct item and reviewing the additional quantity.
 
-Open a saved budget's Spend report and link relevant receipts. Posted KES
-receipt totals contribute to the comparison. A receipt can be linked to only
-one budget. Link only receipts belonging to that budget. Mixed receipts
-include their full totals, so use a separate receipt for unrelated purchases
-when a precise comparison is needed.
+## Reports and limitations
 
-## Calculation limits
+The dashboard shows an upcoming saved budget and the most recent count session.
+A recent session does not guarantee every item was counted. Verify stock freshness
+before approving a budget. Current stock is subtracted from menu demand. Future
+stock use and unrecorded deliveries are not predicted. Adjust quantities during
+review. A budget can link posted manual receipts for the spending comparison.
+A mixed receipt contributes its full total. Keep unrelated purchases separate.
 
-Recipes use quantities in the inventory item's stock unit. Enter raw purchase
-quantities for a batch, including any measured preparation losses. The
-calculator does not estimate trimming yields, supplier packs or shelf life.
-Suggested purchases subtract current stock and confirmed incoming entries
-due by the end of the week. It does not predict intervening stock use before
-the week starts. Review stock freshness and quantities before approval.
-Prices come from the inventory unit price unless overridden for the budget.
-Missing recipes, unconfirmed serving shares and missing purchase prices prevent
-sending a budget to Needs.
+Historical reorder lists and receipt records remain in the database. The old
+Reorder Draft and photo scanning routes are retired. Existing records are not
+automatically merged or deleted. Verify the full workflow on a staging database
+before deploying to production.

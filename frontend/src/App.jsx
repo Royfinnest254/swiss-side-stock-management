@@ -26,7 +26,7 @@ const ResetPassword = lazy(() => import('./pages/ResetPassword'));
 const Initialize = lazy(() => import('./pages/Initialize'));
 const Settings = lazy(() => import('./pages/Settings'));
 const UsageTracking = lazy(() => import('./pages/UsageTracking'));
-const ReorderPlanning = lazy(() => import('./pages/ReorderPlanning'));
+const DailyEntry = lazy(() => import('./pages/DailyEntry'));
 const KitchenPlanningPreview = lazy(() => import('./pages/KitchenPlanningPreview'));
 const KitchenPlanning = lazy(() => import('./pages/KitchenPlanning'));
 const SystemPreview = lazy(() => import('./pages/SystemPreview'));
@@ -75,7 +75,7 @@ export default function App() {
       <Routes>
         {import.meta.env.DEV && <Route path="/preview/kitchen-planning" element={<ErrorBoundary><KitchenPlanningPreview /></ErrorBoundary>} />}
         {import.meta.env.DEV && <Route path="/preview/weekly-shopping" element={<ErrorBoundary><KitchenPlanning preview /></ErrorBoundary>} />}
-        {import.meta.env.DEV && <Route path="/preview/reorder" element={<ErrorBoundary><ReorderPlanning preview /></ErrorBoundary>} />}
+
         {import.meta.env.DEV && <Route path="/preview/system" element={<ErrorBoundary><SystemPreview /></ErrorBoundary>} />}
         <Route path="/login" element={<Login />} />
         <Route path="/initialize" element={<Initialize />} />
@@ -95,7 +95,8 @@ export default function App() {
           <Route path="accommodation/:propertyId" element={<ErrorBoundary><Accommodation /></ErrorBoundary>} />
           <Route path="accommodation/:propertyId/:houseId" element={<ErrorBoundary><Accommodation /></ErrorBoundary>} />
           <Route path="needs" element={<ErrorBoundary><Needs /></ErrorBoundary>} />
-          <Route path="stock-planning" element={<ErrorBoundary><ReorderPlanning /></ErrorBoundary>} />
+          <Route path="stock-planning" element={<Navigate to="/kitchen-planning" replace />} />
+          <Route path="daily-entry" element={<ErrorBoundary><DailyEntry /></ErrorBoundary>} />
           <Route path="kitchen-planning" element={<ErrorBoundary><KitchenPlanning /></ErrorBoundary>} />
           <Route path="general-supplies" element={<ErrorBoundary><GeneralSupplies /></ErrorBoundary>} />
           <Route path="reports" element={<ErrorBoundary><Reports /></ErrorBoundary>} />

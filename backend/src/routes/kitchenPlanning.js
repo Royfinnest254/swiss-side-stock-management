@@ -99,15 +99,19 @@ router.get('/inventory', async (_req,res)=>{
 });
 const validDate = d => typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0,10)===d;
 async function calculate(conn,inputs) {
+  if(inputs.departments && [...(inputs.extras||[]),...(inputs.requests||[])].some(i=>!inputs.departments.includes(sources[i.source_table])))
+    throw Object.assign(Error('An item belongs to a department excluded from this budget.'),{status:400});
   const [[workspace]]=await conn.query('SELECT document,version FROM kitchen_planning_workspace WHERE id=1');
   const doc=workspace && parse(workspace.document);
   if (!doc || !Object.hasOwn(doc.menus,inputs.menu)) throw Object.assign(Error('Save and select a menu first.'),{status:400});
+  if(doc.menuDates?.[inputs.menu] && doc.menuDates[inputs.menu]!==inputs.starts_on)
+    throw Object.assign(Error('The selected menu belongs to a different week.'),{status:400});
   if (Number(workspace.version)!==Number(inputs.workspace_version)) throw Object.assign(Error('The menu library changed. Reload it before calculating.'),{status:409});
   const [items]=await conn.query("SELECT id,name,unit,quantity,unit_price FROM kitchen_items WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')='stocked'");
   const catalog=new Map(items.map(i=>[Number(i.id),i]));
   const demand=new Map(), missing=new Set(), unreviewed=[];
   for (const [mi,meal] of meals.entries()) for(let day=0;day<7;day++) {
-    const covers=inputs.covers?.[day]?.[mi] ?? inputs.guests[day];
+    const covers=Number(inputs.covers?.[day]?.[mi] ?? inputs.guests[day])+Number(inputs.staff_meals||0);
     if (!covers) continue;
     for(const [index,dish] of doc.menus[inputs.menu][meal][day].entries()) {
       if (!dish.trim()) continue;
@@ -121,25 +125,19 @@ async function calculate(conn,inputs) {
       for(const line of recipe.lines) {
         const item=catalog.get(Number(line.item));
         if (!item || !(Number(line.qty)>0)) {missing.add(dish);continue;}
-        const qty=Number(line.qty)*portions/Number(recipe.yield);
+        const qty=Number(line.qty)*portions/Number(recipe.yield)*(1+Number(inputs.buffer_percent||0)/100);
         const entry=demand.get(Number(item.id)) || {item,need:0,sources:[]};
         entry.need+=qty;entry.sources.push({day,meal,dish,qty});demand.set(Number(item.id),entry);
       }
     }
   }
-  let incoming=[];
-  const [tables]=await conn.query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='inventory_planning_incoming'");
-  if(tables.length) {
-    const [rows]=await conn.query("SELECT inventory_item_id,SUM(quantity_base_unit) quantity FROM inventory_planning_incoming WHERE source_table='kitchen_items' AND status='confirmed' AND expected_on>=CURDATE() AND expected_on<=? GROUP BY inventory_item_id",[inputs.ends_on]);
-    incoming=rows;
-  }
-  const incomingMap=new Map(incoming.map(i=>[Number(i.inventory_item_id),Number(i.quantity)]));
+  // Legacy incoming entries are no longer maintained by a planning screen.
+  const incomingMap=new Map();
   const lines=[...demand.values()].map(({item,need,sources:breakdown})=>{
     const stock=Number(item.quantity || 0), incomingQty=incomingMap.get(Number(item.id)) || 0;
     const suggested=Math.max(0,need-stock-incomingQty);
-    const override=inputs.overrides?.[item.id] || {};
-    const buy=override.qty == null ? suggested : Number(override.qty);
-    const price=override.price == null ? (item.unit_price == null ? null : Number(item.unit_price)) : Number(override.price);
+    const buy=suggested;
+    const price=item.unit_price == null ? null : Number(item.unit_price);
     return {id:Number(item.id),source_table:'kitchen_items',department:'Kitchen',name:item.name,unit:item.unit,stock,incoming:incomingQty,need,suggested,buy,price,cost:price===null?null:buy*price,sources:breakdown};
   });
   const used=new Set(lines.map(l=>l.source_table+':'+l.id));
@@ -153,17 +151,45 @@ async function calculate(conn,inputs) {
     lines.push({id:Number(item.id),source_table:extra.source_table,department:sources[extra.source_table],name:item.name,unit:item.unit,
       stock:Number(item.quantity||0),incoming:0,need:buy,suggested:buy,buy,price,cost:price===null?null:buy*price,sources:[]});
   }
+  for(const request of inputs.requests || []){
+    const [[need]]=await conn.query("SELECT id FROM needs WHERE id=? AND is_active=1 AND status IN ('pending','approved')",[request.request_id]);
+    if(!need)throw Object.assign(Error('A selected request is no longer available.'),{status:409});
+    const [[item]]=await conn.query('SELECT id,name,unit,quantity,unit_price FROM \`'+request.source_table+'\` WHERE id=? AND is_active=1 AND COALESCE(is_folder,0)=0',[request.id]);
+    if(!item)throw Object.assign(Error('A request item is no longer available.'),{status:409});
+    let line=lines.find(l=>l.source_table===request.source_table&&l.id===Number(request.id));
+    if(!line){
+      line={id:Number(item.id),source_table:request.source_table,department:sources[request.source_table],
+        name:item.name,unit:item.unit,stock:Number(item.quantity||0),incoming:0,need:0,suggested:0,
+        buy:0,price:item.unit_price==null?null:Number(item.unit_price),sources:[]};
+      lines.push(line);
+    }
+    line.buy+=Number(request.qty);
+    line.request_ids=[...(line.request_ids||[]),Number(request.request_id)];
+    line.cost=line.price===null?null:line.buy*line.price;
+  }
+  for(const line of lines){
+    const override=inputs.overrides?.[line.source_table+':'+line.id] ||
+      (line.source_table==='kitchen_items'?inputs.overrides?.[line.id]:null) || {};
+    if(override.qty!=null)line.buy=Number(override.qty);
+    if(override.price!=null)line.price=Number(override.price);
+    line.cost=line.price===null?null:line.buy*line.price;
+  }
   const fingerprint=createHash('sha256').update(JSON.stringify({lines,missing:[...missing],unreviewed,version:Number(workspace.version)})).digest('hex');
-  return {lines,missing:[...missing],unreviewed,total:lines.reduce((s,l)=>s+(l.cost || 0),0),incomplete:!lines.length||missing.size>0||unreviewed.length>0||lines.some(l=>l.buy>0 && !(l.price>0)),workspace_version:Number(workspace.version),fingerprint,calculated_at:new Date().toISOString()};
+  const menuCost=lines.filter(l=>l.source_table==='kitchen_items').reduce((s,l)=>s+l.need*Number(l.price||0),0);
+  return {lines,missing:[...missing],unreviewed,menu_cost:menuCost,total:lines.reduce((s,l)=>s+(l.cost || 0),0),incomplete:!lines.length||missing.size>0||unreviewed.length>0||lines.some(l=>l.buy>0 && !(l.price>0)),workspace_version:Number(workspace.version),fingerprint,calculated_at:new Date().toISOString()};
 }
 function validInputs(i) {
   return i && typeof i.menu==='string' && validDate(i.starts_on) && validDate(i.ends_on) &&
     new Date(i.starts_on).getUTCDay()===1 && Number.isSafeInteger(Number(i.workspace_version)) &&
     Date.parse(i.ends_on)-Date.parse(i.starts_on)===6*86400000 &&
     Array.isArray(i.guests) && i.guests.length===7 && i.guests.every(n=>Number.isInteger(Number(n))&&n!==''&&Number(n)>=0&&Number(n)<=30) &&
+    (i.staff_meals==null||(Number.isInteger(Number(i.staff_meals))&&Number(i.staff_meals)>=0&&Number(i.staff_meals)<=1000)) &&
+    (i.buffer_percent==null||(finite(i.buffer_percent)&&Number(i.buffer_percent)<=100)) &&
+    (i.departments==null||(Array.isArray(i.departments)&&i.departments.includes('Kitchen')&&i.departments.every(d=>Object.values(sources).includes(d)))) &&
     (!i.covers || (Array.isArray(i.covers)&&i.covers.length===7&&i.covers.every(d=>Array.isArray(d)&&d.length===3&&d.every(n=>finite(n)&&Number(n)<=10000)))) &&
     Object.values(i.rates || {}).every(n=>finite(n)&&Number(n)<=1000) &&
     (!i.extras || (Array.isArray(i.extras)&&i.extras.length<=500&&i.extras.every(e=>e && Object.hasOwn(sources,e.source_table) && Number.isSafeInteger(Number(e.id)) && Number(e.id)>0 && finite(e.qty) && (e.price==null||finite(e.price))))) &&
+    (!i.requests || (Array.isArray(i.requests)&&i.requests.length<=200&&i.requests.every(r=>r&&Object.hasOwn(sources,r.source_table)&&Number.isSafeInteger(Number(r.id))&&Number(r.id)>0&&Number.isSafeInteger(Number(r.request_id))&&Number(r.request_id)>0&&finite(r.qty)&&Number(r.qty)>0)&&new Set(i.requests.map(r=>Number(r.request_id))).size===i.requests.length)) &&
     Object.values(i.overrides || {}).every(o=>o && (o.qty==null||finite(o.qty)) && (o.price==null||finite(o.price)));
 }
 router.post('/calculate', async (req,res)=>{
@@ -174,6 +200,25 @@ router.get('/plans', async (_req,res)=>{
   try {const [plans]=await pool.query('SELECT id,name,inputs,snapshot,shopping_list_id,updated_at FROM kitchen_budget_plans ORDER BY updated_at DESC LIMIT 200');
     res.json({plans:plans.map(p=>({...p,inputs:parse(p.inputs),snapshot:parse(p.snapshot)}))});
   } catch(err){return fail(res,err);}
+});
+router.delete('/plans/:id',async(req,res)=>{
+  const conn=await pool.getConnection();
+  try{
+    await conn.beginTransaction();
+    const [[plan]]=await conn.query('SELECT id,shopping_list_id FROM kitchen_budget_plans WHERE id=? FOR UPDATE',[req.params.id]);
+    if(!plan){await conn.rollback();return res.status(404).json({error:'Budget not found.'});}
+    const [[linked]]=await conn.query('SELECT receipt_id FROM kitchen_budget_receipts WHERE budget_id=? LIMIT 1',[plan.id]);
+    if(linked){await conn.rollback();return res.status(409).json({error:'A budget with linked receipts must be retained.'});}
+    if(plan.shopping_list_id){
+      const [[list]]=await conn.query('SELECT id,status FROM shopping_lists WHERE id=? FOR UPDATE',[plan.shopping_list_id]);
+      const [[purchase]]=await conn.query('SELECT id FROM shopping_list_items WHERE list_id=? AND purchased=1 LIMIT 1 FOR UPDATE',[plan.shopping_list_id]);
+      if((list&&list.status!=='Draft')||purchase){await conn.rollback();return res.status(409).json({error:'Only unpurchased draft lists can be deleted.'});}
+      await conn.query('DELETE FROM shopping_list_items WHERE list_id=?',[plan.shopping_list_id]);
+      await conn.query('DELETE FROM shopping_lists WHERE id=?',[plan.shopping_list_id]);
+    }
+    await conn.query('DELETE FROM kitchen_budget_plans WHERE id=?',[plan.id]);
+    await conn.commit();res.json({success:true});
+  }catch(err){await conn.rollback();return fail(res,err);}finally{conn.release();}
 });
 router.get('/plans/:id/spend',async(req,res)=>{
   try {
@@ -210,6 +255,34 @@ router.get('/plans/:id/pdf',async(req,res)=>{
     pdf.end();
   }catch(err){if(!res.headersSent)return fail(res,err);res.end();}
 });
+router.get('/receipts',async(_req,res)=>{
+  try {const [receipts]=await pool.query("SELECT id,supplier_name,receipt_title,purchase_date,total,currency,status FROM inventory_receipts WHERE status='posted' ORDER BY id DESC LIMIT 200");res.json({receipts});}
+  catch(err){return fail(res,err);}
+});
+router.post('/plans/:id/receipts',async(req,res)=>{
+  const receiptId=Number(req.body.receipt_id);
+  if(!Number.isSafeInteger(receiptId)||receiptId<1)return res.status(400).json({error:'Select a receipt.'});
+  try{
+    const [[plan]]=await pool.query('SELECT id FROM kitchen_budget_plans WHERE id=?',[req.params.id]);
+    const [[receipt]]=await pool.query("SELECT id FROM inventory_receipts WHERE id=? AND status='posted'",[receiptId]);
+    if(!plan||!receipt)return res.status(404).json({error:'Budget or posted receipt not found.'});
+    await pool.query('INSERT INTO kitchen_budget_receipts (receipt_id,budget_id,linked_by) VALUES (?,?,?)',[receiptId,plan.id,req.user.id]);
+    res.json({success:true});
+  }catch(err){if(err.code==='ER_DUP_ENTRY')return res.status(409).json({error:'This receipt is already linked to a budget.'});return fail(res,err);}
+});
+router.get('/summary',async(_req,res)=>{
+  try {
+    const [plans]=await pool.query("SELECT id,name,inputs,snapshot,shopping_list_id FROM kitchen_budget_plans ORDER BY updated_at DESC LIMIT 50");
+    const [[count]]=await pool.query("SELECT MAX(counted_on) last_counted FROM stock_count_sessions");
+    const [requests]=await pool.query("SELECT COUNT(*) total FROM needs WHERE is_active=1 AND status='pending'");
+    const today=new Date().toISOString().slice(0,10);
+    const next=plans.map(p=>({...p,inputs:parse(p.inputs),snapshot:parse(p.snapshot)}))
+      .find(p=>p.inputs?.ends_on>=today) || null;
+    res.json({plan:next?{id:next.id,name:next.name,start:next.inputs.starts_on,end:next.inputs.ends_on,
+      total:next.snapshot?.total,incomplete:next.snapshot?.incomplete,sent:!!next.shopping_list_id}:null,
+      last_counted:count?.last_counted||null,pending_requests:requests[0].total});
+  }catch(err){return fail(res,err);}
+});
 router.post('/plans/:id/receipts',async(req,res)=>{
   const receiptId=Number(req.body.receipt_id);
   if(!Number.isSafeInteger(receiptId)||receiptId<1)return res.status(400).json({error:'Select a receipt.'});
@@ -241,7 +314,12 @@ router.post('/plans', async (req,res)=>{
     }
     if(ready && snapshot.incomplete){await conn.rollback();return res.status(400).json({error:'Resolve missing recipes, prices and serving assumptions before sending to Needs.'});}
     if(ready) {
-      const [list]=await conn.query("INSERT INTO shopping_lists (name,status,list_type,last_synced_at) VALUES (?, 'Draft','reorder',NOW())",[name.trim()]);
+      if(inputs.requests?.length){
+        const [saved]=await conn.query('SELECT id,inputs FROM kitchen_budget_plans WHERE shopping_list_id IS NOT NULL FOR UPDATE');
+        const used=new Set(saved.filter(p=>Number(p.id)!==planId).flatMap(p=>(parse(p.inputs)?.requests||[]).map(r=>Number(r.request_id))));
+        if(inputs.requests.some(r=>used.has(Number(r.request_id)))){await conn.rollback();return res.status(409).json({error:'A selected request was already sent to Needs in another budget.'});}
+      }
+      const [list]=await conn.query("INSERT INTO shopping_lists (name,status,list_type,last_synced_at) VALUES (?, 'Draft','manual',NOW())",[name.trim()]);
       listId=list.insertId;
       for(const l of snapshot.lines.filter(l=>l.buy>0)) await conn.query(`INSERT INTO shopping_list_items
         (list_id,name,department,suggested_quantity,unit,price_per_unit,total_cost,is_manual,notes,module,inventory_item_id,source_table,is_edited,is_included)
@@ -261,32 +339,6 @@ router.post('/plans', async (req,res)=>{
 router.get('/counts',async (_req,res)=>{
   try {const [rows]=await pool.query('SELECT * FROM stock_count_sessions ORDER BY id DESC LIMIT 100');
     res.json({sessions:rows.map(r=>({...r,lines:parse(r.lines)}))});}catch(err){return fail(res,err);}
-});
-router.post('/receipt-drafts',async(req,res)=>{
-  const {supplier,date,reference,lines}=req.body;
-  if(typeof supplier!=='string'||!supplier.trim()||supplier.length>180||!validDate(date)||
-    typeof reference!=='string'||reference.length>120||!Array.isArray(lines)||!lines.length||lines.length>100||
-    lines.some(l=>!l||!Object.hasOwn(sources,l.source_table)||!Number.isSafeInteger(Number(l.id))||Number(l.id)<1||
-      !finite(l.packs)||Number(l.packs)<=0||!finite(l.size)||Number(l.size)<=0||!finite(l.total)||Number(l.total)<=0))
-    return res.status(400).json({error:'Check supplier, date and receipt line quantities.'});
-  const conn=await pool.getConnection();
-  try {
-    await conn.beginTransaction();
-    const [receipt]=await conn.query(`INSERT INTO inventory_receipts
-      (supplier_name,receipt_number,receipt_title,folder_name,purchase_date,currency,total,created_by)
-      VALUES (?,?,?,'Manual receipts',?,'KES',?,?)`,
-      [supplier.trim(),reference.trim()||null,(supplier.trim()+' · '+(reference.trim()||date)).slice(0,120),date,lines.reduce((s,l)=>s+Number(l.total),0),req.user.id]);
-    for(const l of lines) {
-      const [[item]]=await conn.query(`SELECT id,name,unit FROM \`${l.source_table}\` WHERE id=? AND is_active=1 AND COALESCE(is_folder,0)=0`,[l.id]);
-      if(!item) throw Object.assign(Error('An inventory item is no longer active.'),{status:400});
-      const qty=Number(l.packs)*Number(l.size);
-      await conn.query(`INSERT INTO inventory_receipt_lines
-        (receipt_id,extracted_name,extracted_quantity,extracted_unit,unit_price,line_total,source_table,inventory_item_id,accepted_quantity,accepted_unit)
-        VALUES (?,?,?,?,?,?,?,?,?,?)`,
-        [receipt.insertId,item.name,l.packs,Number(l.size)+' '+item.unit+' per pack',Number(l.total)/qty,l.total,l.source_table,item.id,qty,item.unit]);
-    }
-    await conn.commit();res.status(201).json({id:receipt.insertId});
-  } catch(err){await conn.rollback();if(err.status)return res.status(err.status).json({error:err.message});return fail(res,err);}finally{conn.release();}
 });
 router.post('/counts',async(req,res)=>{
   const {date,label,lines}=req.body;

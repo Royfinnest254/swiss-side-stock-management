@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import liveApi, { getApiErrorMessage } from '../lib/api';
 import { previewApi } from '../lib/kitchenPlanningPreviewApi';
 import december from '../data/decemberMenu.json';
+import { csv, download } from '../lib/csv';
 
 const days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const meals=['Breakfast','Lunch','Dinner'];
@@ -17,26 +18,10 @@ const iso=d=>d.toISOString().slice(0,10);
 const plus=(date,n)=>{const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return iso(d);};
 function monday() {const d=new Date();d.setUTCDate(d.getUTCDate()+(8-d.getUTCDay())%7 || 7);return iso(d);}
 const blank=()=>Object.fromEntries(meals.map(m=>[m,days.map(()=>[])]));
-function download(name,rows) {
-  const text=rows.map(r=>r.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
-  const url=URL.createObjectURL(new Blob(['\uFEFF'+text],{type:'text/csv;charset=utf-8'}));
-  const a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);
-}
-function csv(text) {
-  text=text.replace(/^\uFEFF/,'');const rows=[];let row=[],cell='',quoted=false;
-  for(let i=0;i<text.length;i++){const c=text[i];
-    if(c==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}
-    else if(c===','&&!quoted){row.push(cell);cell='';}
-    else if((c==='\r'||c==='\n')&&!quoted){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell);if(row.some(Boolean))rows.push(row);row=[];cell='';}
-    else cell+=c;
-  }
-  if(quoted)throw Error('Invalid CSV quotation.');row.push(cell);if(row.some(Boolean))rows.push(row);return rows;
-}
 function Label({name,children}) {return <label className="block space-y-1 text-xs font-bold text-slate-600"><span>{name}</span>{children}</label>;}
-export default function KitchenPlanning({preview=false}) {
+export default function KitchenPlanning({preview=false, countsOnly=false}) {
   const api=preview ? previewApi : liveApi;
-  const navigate=useNavigate();
-  const [tab,setTab]=useState('Weekly budget');
+  const [tab,setTab]=useState(countsOnly?'Stock counts':'Weekly budget');
   const [doc,setDoc]=useState({menus:{},recipes:{}});
   const [version,setVersion]=useState(0);
   const [dirty,setDirty]=useState(false);
@@ -51,12 +36,20 @@ export default function KitchenPlanning({preview=false}) {
   const [dish,setDish]=useState('');
   const [start,setStart]=useState(monday);
   const [name,setName]=useState('Weekly shopping');
-  const [guests,setGuests]=useState(Array(7).fill(20));
+  const [guests,setGuests]=useState(Array(7).fill(0));
   const [fullBoard,setFullBoard]=useState(true);
-  const [covers,setCovers]=useState(days.map(()=>[20,20,20]));
+  const [covers,setCovers]=useState(days.map(()=>[0,0,0]));
+  const [staffMeals,setStaffMeals]=useState(0);
+  const [buffer,setBuffer]=useState(0);
   const [rates,setRates]=useState({});
   const [overrides,setOverrides]=useState({});
   const [extras,setExtras]=useState([]);
+  const [selectedDepartments,setSelectedDepartments]=useState(null);
+  const [requests,setRequests]=useState([]);
+  const [openRequests,setOpenRequests]=useState([]);
+  const [requestChoice,setRequestChoice]=useState('');
+  const [requestItem,setRequestItem]=useState('');
+  const [requestQty,setRequestQty]=useState('');
   const [extraChoice,setExtraChoice]=useState('');
   const [result,setResult]=useState(null);
   const [needsCalc,setNeedsCalc]=useState(false);
@@ -64,14 +57,14 @@ export default function KitchenPlanning({preview=false}) {
   const [sent,setSent]=useState(null);
   const [expanded,setExpanded]=useState(null);
   const [imported,setImported]=useState(null);
+  const [templatePeriod,setTemplatePeriod]=useState('Month');
+  const [recipeImport,setRecipeImport]=useState(null);
+  const [shoppingImport,setShoppingImport]=useState(null);
   const [countDate,setCountDate]=useState(iso(new Date()));
   const [countLabel,setCountLabel]=useState('Friday stock count');
   const [department,setDepartment]=useState('All departments');
   const [counts,setCounts]=useState({});
   const [countImport,setCountImport]=useState(null);
-  const [receiptHeader,setReceiptHeader]=useState({supplier:'',reference:'',date:iso(new Date())});
-  const [receiptLine,setReceiptLine]=useState({choice:'',packs:1,size:1,total:''});
-  const [receiptLines,setReceiptLines]=useState([]);
   const [spend,setSpend]=useState(null);
   const [receipts,setReceipts]=useState([]);
   const [receiptChoice,setReceiptChoice]=useState('');
@@ -83,7 +76,10 @@ export default function KitchenPlanning({preview=false}) {
     try {
       const [w,i,p,c]=await Promise.all([api.get('/kitchen-planning/workspace'),api.get('/kitchen-planning/inventory'),api.get('/kitchen-planning/plans'),api.get('/kitchen-planning/counts')]);
       setDoc(w.document);setVersion(w.version);setDirty(false);setItems(i.items);setPlans(p.plans);setSessions(c.sessions);
-      setMenu(current=>w.document.menus[current]?current:Object.keys(w.document.menus)[0]||'');
+      const selectedMenu=w.document.menus[menu]?menu:Object.keys(w.document.menus)[0]||'';
+      setMenu(selectedMenu);
+      if(w.document.menuDates?.[selectedMenu])setStart(w.document.menuDates[selectedMenu]);
+      api.get('/needs').then(rows=>setOpenRequests((rows.results||rows).filter(r=>['pending','approved'].includes(r.status)))).catch(()=>{});
       setResult(null);
       if(preview && Object.keys(w.document.menus).length) {
         const selected=Object.keys(w.document.menus)[0], date=monday();
@@ -92,7 +88,7 @@ export default function KitchenPlanning({preview=false}) {
       }
     }catch(e){error(e);}finally{setLoading(false);}
   }
-  useEffect(()=>{reload();},[]);
+  useEffect(()=>{Promise.resolve().then(reload);},[]);
   const invalidate=()=>{if(sent)setPlanId(null);setResult(null);setNeedsCalc(false);setSent(null);setReady(false);};
   const editDoc=fn=>{setDoc(fn);setDirty(true);invalidate();};
   async function saveLibrary() {
@@ -100,7 +96,7 @@ export default function KitchenPlanning({preview=false}) {
     try{const r=await api.put('/kitchen-planning/workspace',{document:doc,version});setVersion(r.version);setDirty(false);setMessage('Menu and recipe library saved.');}
     catch(e){error(e);}finally{setBusy(false);}
   }
-  const inputs=()=>({menu,starts_on:start,ends_on:plus(start,6),guests, covers:fullBoard?null:covers,rates,overrides,extras,workspace_version:version});
+  const inputs=()=>({menu,starts_on:start,ends_on:plus(start,6),guests, covers:fullBoard?null:covers,staff_meals:staffMeals,buffer_percent:buffer,rates,overrides,extras,requests,departments:selectedDepartments,workspace_version:version});
   async function calculate() {
     if(dirty)return setMessage('Save the menu and recipe library before calculating.');
     if(!menu||!start||Number.isNaN(Date.parse(start)))return setMessage('Select a menu and start date.');
@@ -121,18 +117,40 @@ export default function KitchenPlanning({preview=false}) {
   }
   function resume(p) {
     const i=p.inputs;setMenu(i.menu);setStart(i.starts_on);setGuests(i.guests);setCovers(i.covers||i.guests.map(n=>[n,n,n]));
-    setFullBoard(!i.covers);setRates(i.rates||{});setOverrides(i.overrides||{});setExtras(i.extras||[]);setName(p.name);setPlanId(p.id);
+    setStaffMeals(i.staff_meals||0);setBuffer(i.buffer_percent||0);
+    setSelectedDepartments(i.departments||null);
+    setFullBoard(!i.covers);setRates(i.rates||{});setOverrides(i.overrides||{});setExtras(i.extras||[]);setRequests(i.requests||[]);setName(p.name);setPlanId(p.id);
     setSent(p.shopping_list_id);setResult(p.snapshot);setNeedsCalc(!p.shopping_list_id);setReady(false);setTab('Weekly budget');
     setMessage(p.shopping_list_id?'This budget has been sent to Needs.':'Saved snapshot opened. Recalculate to refresh stock and prices.');
   }
-  const changeMenu=(m)=>{setMenu(m);setRates({});setOverrides({});setPlanId(null);invalidate();};
+  const changeMenu=(m)=>{setMenu(m);if(doc.menuDates?.[m])setStart(doc.menuDates[m]);setRates({});setOverrides({});setPlanId(null);invalidate();};
   const addMenu=(source=null)=>{
     const n=newName.trim();
     if(!n||doc.menus[n])return setMessage('Enter a unique menu name.');
-    editDoc(d=>({...d,menus:{...d.menus,[n]:structuredClone(source||blank())}}));setMenu(n);setNewName('');setMessage('Menu added. Save the library to keep it.');
+    if(!start||Number.isNaN(Date.parse(start)))return setMessage('Choose a valid date for this menu.');
+    const base=plus(start,-((new Date(start+'T12:00:00Z').getUTCDay()+6)%7));
+    editDoc(d=>({...d,menus:{...d.menus,[n]:structuredClone(source||blank())},menuDates:{...d.menuDates,[n]:base}}));setMenu(n);setStart(base);setNewName('');setMessage('Menu added. Save the library to keep it.');
   };
+  function addRequest(){
+    const item=items.find(i=>itemKey(i)===requestItem),qty=Number(requestQty);
+    if(!requestChoice||!item||!Number.isFinite(qty)||qty<=0)return setMessage('Choose a request, matching item and additional quantity.');
+    if(!includedDepartments.includes(item.department))return setMessage('Include this department first.');
+    if(requests.some(r=>r.request_id===Number(requestChoice)))return setMessage('This request is already included.');
+    editInput(()=>setRequests(a=>[...a,{request_id:Number(requestChoice),source_table:item.source_table,id:Number(item.id),qty}]));
+    setRequestChoice('');setRequestItem('');setRequestQty('');
+  }
   const allDishes=[...new Set(Object.values(doc.menus).flatMap(m=>meals.flatMap(x=>m[x].flat())))].filter(Boolean).sort();
   const kitchen=items.filter(i=>i.department==='Kitchen');
+  const departmentNames=[...new Set(['Kitchen',...items.map(i=>i.department)])];
+  const includedDepartments=selectedDepartments||departmentNames;
+  function toggleDepartment(dept){
+    const next=includedDepartments.includes(dept)?includedDepartments.filter(d=>d!==dept):[...includedDepartments,dept];
+    editInput(()=>{
+      setSelectedDepartments(next);
+      setExtras(a=>a.filter(e=>next.includes(items.find(i=>itemKey(i)===itemKey(e))?.department)));
+      setRequests(a=>a.filter(r=>next.includes(items.find(i=>itemKey(i)===itemKey(r))?.department)));
+    });
+  }
   const recipe=doc.recipes[dish]||{yield:1,approved:false,lines:[]};
   const updateRecipe=patch=>editDoc(d=>({...d,recipes:{...d.recipes,[dish]:{...recipe,...patch,approved:false}}}));
   async function importMenu(file) {
@@ -140,17 +158,93 @@ export default function KitchenPlanning({preview=false}) {
     try{
       const rows=csv(await file.text());
       if(rows[0]?.map(s=>s.trim().toLowerCase()).join(',')!=='date,meal,dish')throw Error('Use Date, Meal, Dish headers.');
-      const records=rows.slice(1).map(([date,meal,dish])=>({date,meal:meals.find(m=>m.toLowerCase()===meal?.trim().toLowerCase()),dish:dish?.trim()}));
-      if(!records.length||records.some(r=>!/^\d{4}-\d{2}-\d{2}$/.test(r.date)||Number.isNaN(Date.parse(r.date))||!r.meal||!r.dish||r.dish.length>180))throw Error('Check dates, meals and dish names.');
+      const records=rows.slice(1).filter(r=>r[2]?.trim()).map(([date,meal,dish])=>({date:date?.trim(),meal:meals.find(m=>m.toLowerCase()===meal?.trim().toLowerCase()),dish:dish?.trim()}));
+      if(!records.length||records.some(r=>!/^\d{4}-\d{2}-\d{2}$/.test(r.date)||Number.isNaN(Date.parse(r.date))||new Date(r.date).toISOString().slice(0,10)!==r.date||!r.meal||r.dish.length>180))throw Error('Check dates, meals and dish names.');
+      if(new Set(records.map(r=>[r.date,r.meal,r.dish.toLowerCase()].join('|'))).size!==records.length)throw Error('Duplicate date, meal and dish rows. Remove duplicates before uploading.');
       setImported(records);setMessage('Review the imported rows and enter a new menu name.');
-    }catch(e){setMessage(e.message);}
+    }catch(e){setImported(null);setMessage(e.message);}
   }
   function confirmImport(){
     if(!imported||!newName.trim()||doc.menus[newName.trim()])return setMessage('Enter a unique menu name.');
-    const first=new Date(imported[0].date+'T12:00:00Z');
-    const base=plus(imported[0].date,-((first.getUTCDay()+6)%7));const m=blank();
-    for(const r of imported){const index=(Date.parse(r.date)-Date.parse(base))/86400000;if(!Number.isInteger(index)||index<0||index>6)return setMessage('Import one Monday to Sunday week at a time.');m[r.meal][index].push(r.dish);}
-    addMenu(m);setImported(null);
+    const weeks={};
+    for(const r of imported){
+      const day=(new Date(r.date+'T12:00:00Z').getUTCDay()+6)%7;
+      const base=plus(r.date,-day);
+      if(!weeks[base])weeks[base]=blank();
+      weeks[base][r.meal][day].push(r.dish);
+    }
+    const entries=Object.entries(weeks).sort(([a],[b])=>a.localeCompare(b));
+    const additions=Object.fromEntries(entries.map(([date,m])=>[newName.trim()+' · '+date,m]));
+    if(Object.keys(additions).some(n=>doc.menus[n]||n.length>120))return setMessage('A weekly name already exists or is too long. Choose a different name.');
+    const dates=Object.fromEntries(entries.map(([date])=>[newName.trim()+' · '+date,date]));
+    editDoc(d=>({...d,menus:{...d.menus,...additions},menuDates:{...d.menuDates,...dates}}));
+    setMenu(Object.keys(additions)[0]);setStart(entries[0][0]);setNewName('');setImported(null);
+    setMessage('Imported '+entries.length+' weekly menus. Save the library to keep them.');
+  }
+  function menuTemplate(){
+    if(!start||Number.isNaN(Date.parse(start)))return setMessage('Choose a valid date first.');
+    const first=templatePeriod==='Month'?start.slice(0,7)+'-01':start;
+    const dates=[];
+    for(let n=0;n<35;n++){
+      const date=plus(first,n);
+      if(templatePeriod==='Day'&&n>0)break;
+      if(templatePeriod==='Week'&&n>6)break;
+      if(templatePeriod==='Month'&&date.slice(0,7)!==first.slice(0,7))break;
+      dates.push(date);
+    }
+    download('menu-template.csv',[['Date','Meal','Dish'],...dates.flatMap(d=>meals.map(m=>[d,m,'']))]);
+  }
+  async function importRecipes(file){
+    if(!file)return;
+    try{
+      const rows=csv(await file.text());
+      if(rows[0]?.map(x=>x.trim().toLowerCase()).join(',')!=='dish,batch_portions,ingredient,quantity,unit')throw Error('Use the downloaded recipe template headers.');
+      const parsed=rows.slice(1).filter(r=>r.some(x=>x.trim())).map(([dish,yieldQty,ingredient,qty,unit])=>{
+        const matches=kitchen.filter(i=>i.name.trim().toLowerCase()===ingredient?.trim().toLowerCase()&&i.unit.toLowerCase()===unit?.trim().toLowerCase());
+        return {dish:dish?.trim(),yield:Number(yieldQty),ingredient:ingredient?.trim(),qty:Number(qty),unit:unit?.trim(),item:matches.length===1?Number(matches[0].id):null};
+      });
+      if(!parsed.length||parsed.some(r=>!r.dish||r.dish.length>180||!Number.isFinite(r.yield)||r.yield<=0||!Number.isFinite(r.qty)||r.qty<=0))throw Error('Fill in dish, batch portions, ingredient, quantity and unit for every row.');
+      setRecipeImport(parsed);setMessage('Review recipe rows and resolve unmatched ingredients before importing.');
+    }catch(e){setRecipeImport(null);setMessage(e.message);}
+  }
+  function confirmRecipes(){
+    if(!recipeImport||recipeImport.some(r=>!r.item))return setMessage('Resolve all ingredient matches first.');
+    const grouped={};
+    for(const r of recipeImport){
+      if(!grouped[r.dish])grouped[r.dish]={yield:r.yield,approved:false,lines:[]};
+      if(grouped[r.dish].yield!==r.yield)return setMessage('Batch portions must be consistent for each dish.');
+      if(grouped[r.dish].lines.some(l=>l.item===r.item))return setMessage('Duplicate ingredient in '+r.dish+'.');
+      grouped[r.dish].lines.push({item:r.item,qty:r.qty});
+    }
+    if(Object.keys(grouped).some(d=>doc.recipes[d])&&!window.confirm('Replace the existing recipes for matching dish names?'))return;
+    editDoc(d=>({...d,recipes:{...d.recipes,...grouped}}));setRecipeImport(null);
+    setMessage('Recipes imported as unapproved drafts. Verify quantities and save the library.');
+  }
+  async function importShopping(file){
+    if(!file)return;
+    try{
+      const rows=csv(await file.text());
+      if(rows[0]?.map(x=>x.trim().toLowerCase()).join(',')!=='source,id,item,unit,buy,price')throw Error('Use the downloaded shopping template.');
+      const parsed=rows.slice(1).filter(r=>r[4]!==''&&r[4]!=null).map(([source,id,name,unit,buy,price])=>{
+        const item=items.find(i=>i.source_table===source&&String(i.id)===id);
+        if(!item||item.unit!==unit||item.name!==name||!Number.isFinite(Number(buy))||Number(buy)<0||!Number.isFinite(Number(price))||Number(price)<0||price==='')throw Error('Check item IDs, units, quantities and prices.');
+        return {item,qty:Number(buy),price:Number(price)};
+      });
+      if(!parsed.length||new Set(parsed.map(r=>itemKey(r.item))).size!==parsed.length)throw Error('Enter unique shopping lines.');
+      setShoppingImport(parsed);
+    }catch(e){setShoppingImport(null);setMessage(e.message);}
+  }
+  function confirmShopping(){
+    if(!shoppingImport||!result||sent)return;
+    if(shoppingImport.some(r=>!includedDepartments.includes(r.item.department)))return setMessage('Include the relevant departments before importing these lines.');
+    const next={...overrides},more=[...extras];
+    for(const {item,qty,price} of shoppingImport){
+      const key=itemKey(item);
+      if(result.lines.some(l=>itemKey(l)===key))next[key]={qty,price};
+      else more.push({source_table:item.source_table,id:Number(item.id),qty,price});
+    }
+    setOverrides(next);setExtras(more);setShoppingImport(null);setNeedsCalc(true);setReady(false);
+    setMessage('Shopping changes imported for review. Recalculate before saving.');
   }
   const visible=items.filter(i=>department==='All departments'||i.department===department);
   const countKey=i=>i.source_table+':'+i.id;
@@ -177,25 +271,21 @@ export default function KitchenPlanning({preview=false}) {
     try{await api.post('/kitchen-planning/counts',{date:countDate,label:countLabel,lines});setCounts({});setCountImport(null);await reload();setMessage('Physical count saved.');}
     catch(e){error(e);}finally{setBusy(false);}
   }
-  function addReceiptLine(){
-    const item=items.find(i=>i.source_table+':'+i.id===receiptLine.choice);
-    if(!item||!(Number(receiptLine.packs)>0&&Number(receiptLine.size)>0&&Number(receiptLine.total)>0))return setMessage('Choose an item and enter positive pack quantities and line total.');
-    setReceiptLines(a=>[...a,{source_table:item.source_table,id:Number(item.id),packs:Number(receiptLine.packs),size:Number(receiptLine.size),total:Number(receiptLine.total),name:item.name,unit:item.unit}]);
-    setReceiptLine({choice:'',packs:1,size:1,total:''});
-  }
-  async function createReceipt(){
-    if(!receiptHeader.supplier.trim()||!receiptLines.length)return setMessage('Enter the supplier and at least one receipt line.');
-    setBusy(true);
-    try{const r=await api.post('/kitchen-planning/receipt-drafts',{...receiptHeader,lines:receiptLines});
-      if(preview){setReceiptLines([]);setMessage('Sample receipt draft saved in this browser.');return;}
-      navigate('/stock-planning?receipt='+r.id+'#receipts');}
-    catch(e){error(e);}finally{setBusy(false);}
-  }
   async function showSpend(p){
     setBusy(true);
-    try{const [s,r]=await Promise.all([api.get('/kitchen-planning/plans/'+p.id+'/spend'),api.get('/stock-planning/receipts')]);
+    try{const [s,r]=await Promise.all([api.get('/kitchen-planning/plans/'+p.id+'/spend'),api.get('/kitchen-planning/receipts')]);
       setSpend({...s,id:p.id});setReceipts(r.receipts);setReceiptChoice('');}
     catch(e){error(e);}finally{setBusy(false);}
+  }
+  async function deletePlan(p){
+    if(!window.confirm('Delete this budget and its unpurchased draft shopping list?'))return;
+    setBusy(true);
+    try{
+      await api.delete('/kitchen-planning/plans/'+p.id);
+      setPlans(a=>a.filter(x=>x.id!==p.id));
+      if(planId===p.id){setPlanId(null);setSent(null);setResult(null);}
+      setSpend(null);setMessage('Budget deleted.');
+    }catch(e){error(e);}finally{setBusy(false);}
   }
   async function linkReceipt(){
     if(!receiptChoice||!spend)return;
@@ -218,12 +308,13 @@ export default function KitchenPlanning({preview=false}) {
   const addExtra=()=>{
     const item=items.find(i=>itemKey(i)===extraChoice);
     if(!item||extras.some(e=>itemKey(e)===extraChoice))return;
+    if(!includedDepartments.includes(item.department))return setMessage('Include this department first.');
     editInput(()=>setExtras(a=>[...a,{source_table:item.source_table,id:Number(item.id),qty:1,price:null}]));
     setExtraChoice('');
   };
   const updateExtra=(index,patch)=>editInput(()=>setExtras(a=>a.map((e,i)=>i===index?{...e,...patch}:e)));
   const addLowStock=()=>{
-    const suggestions=items.filter(i=>i.department!=='Kitchen'&&Number(i.auto_reorder_enabled)===1 &&
+    const suggestions=items.filter(i=>includedDepartments.includes(i.department)&&i.department!=='Kitchen'&&Number(i.auto_reorder_enabled)===1 &&
       Number(i.quantity)<Number(i.reorder_level) && Number(i.reorder_target)>Number(i.quantity) &&
       !extras.some(e=>itemKey(e)===itemKey(i))).map(i=>({source_table:i.source_table,id:Number(i.id),qty:quantity(Number(i.reorder_target)-Number(i.quantity)),price:null}));
     if(!suggestions.length)return setMessage('No additional non-kitchen items are below their configured reorder levels.');
@@ -235,25 +326,30 @@ export default function KitchenPlanning({preview=false}) {
     editInput(()=>setRates(all));
   };
   return <main className="space-y-5 pb-10">
-    <header className="space-y-2"><p className="text-xs font-black uppercase tracking-widest text-[#A0604E]">Kitchen operations</p><h1 className="text-3xl font-black">Weekly shopping & menus</h1><p className="text-sm text-slate-500">Plan meals, review ingredient requirements and save a shopping list.</p>{preview&&<p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Local preview · Sample inventory and recipes. Changes stay in this browser.</p>}</header>
-    <nav className="flex flex-wrap gap-2">{['Weekly budget','Menu calendar','Recipes','Stock counts','Receipts','Saved budgets'].map(t=><button key={t} className={tab===t?primary:secondary} onClick={()=>setTab(t)}>{t}</button>)}</nav>
+    {!countsOnly&&<header className="space-y-2"><p className="text-xs font-black uppercase tracking-widest text-[#A0604E]">Kitchen operations</p><h1 className="text-3xl font-black">Weekly shopping & menus</h1><p className="text-sm text-slate-500">Plan meals, review ingredient requirements and save a shopping list.</p>{preview&&<p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Local preview · Sample inventory and recipes. Changes stay in this browser.</p>}</header>}
+    {!countsOnly&&<nav className="flex flex-wrap gap-2">{['Weekly budget','Menu calendar','Recipes','Saved budgets'].map(t=><button key={t} className={tab===t?primary:secondary} onClick={()=>setTab(t)}>{t}</button>)}</nav>}
     {message&&<div role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{message} <button className="ml-2 font-bold" onClick={()=>setMessage('')}>Dismiss</button></div>}
     {loading ? <p>Loading library and inventory…</p> : <>
     {dirty&&<div className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 p-3 text-sm"><span>Library has unsaved changes.</span><button disabled={busy} className={primary} onClick={saveLibrary}>Save library</button></div>}
-    {tab==='Menu calendar'&&<section className={card}><h2 className="text-xl font-black">Menu calendar</h2>
+    {!countsOnly&&tab==='Menu calendar'&&<section className={card}><h2 className="text-xl font-black">Menu calendar</h2>
       <Label name="Saved menu"><select className={field} value={menu} onChange={e=>changeMenu(e.target.value)}><option value="">Select a menu</option>{Object.keys(doc.menus).map(m=><option key={m}>{m}</option>)}</select></Label>
       <Label name="New menu name"><input className={field} value={newName} onChange={e=>setNewName(e.target.value)} placeholder="January 2027 · Week 1"/></Label>
       <div className="flex flex-wrap gap-2"><button className={secondary} onClick={()=>addMenu()}>Create blank week</button><button disabled={!menuData} className={secondary} onClick={()=>addMenu(menuData)}>Copy selected</button>
       {Object.entries(december).map(([w,m])=><button key={w} className={secondary} onClick={()=>{const n='December 2026 · Week '+w;if(doc.menus[n])return setMessage('This menu already exists.');editDoc(d=>({...d,menus:{...d.menus,[n]:structuredClone(m)}}));setMenu(n);setMessage('December menu imported as an editable draft. Review spelling and recipes.');}}>Import December W{w}</button>)}</div>
       {menuData&&<><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th>Meal</th>{days.map(d=><th key={d}>{d}</th>)}</tr></thead><tbody>{meals.map(m=><tr key={m} className="border-t align-top"><th className="p-2">{m}</th>{days.map((d,i)=><td key={d} className="min-w-36 p-2"><textarea aria-label={m+' '+d} className="w-full rounded border p-2" rows={8} value={menuData[m][i].join('\n')} onChange={e=>{const lines=e.target.value.split('\n');editDoc(doc=>({...doc,menus:{...doc.menus,[menu]:{...doc.menus[menu],[m]:doc.menus[menu][m].map((v,j)=>j===i?lines:v)}}}));}}/></td>)}</tr>)}</tbody></table></div>
       <div className="flex flex-wrap gap-2"><button className={secondary} onClick={()=>print('menu')}>Print menu</button><button disabled={dirty} className={secondary} onClick={()=>downloadPdf('menu-pdf?name='+encodeURIComponent(menu),'Swiss-Side-menu')}>Download saved menu PDF</button><button className={secondary} onClick={()=>download('menu.csv',menuRows())}>Export menu CSV</button></div></>}
-      <Label name="Week starts (for CSV template)"><input className={field} type="date" value={start} onChange={e=>setStart(e.target.value)}/></Label>
-      <button className={secondary} onClick={()=>download('menu-template.csv',[['Date','Meal','Dish'],...days.flatMap((_,i)=>meals.map(m=>[plus(start,i),m,'']))])}>Download template</button>
+      <div className="rounded-xl border p-4 space-y-3">
+      <h3 className="font-bold">Import a menu</h3>
+      <p className="text-sm text-slate-600">Choose a period and date, download the CSV, and enter one dish per row. Keep the headers and use YYYY-MM-DD dates. Upload and review before saving.</p>
+      <Label name="Template period"><select className={field} value={templatePeriod} onChange={e=>setTemplatePeriod(e.target.value)}>{['Day','Week','Month'].map(p=><option key={p}>{p}</option>)}</select></Label>
+      <Label name="Date in the period"><input className={field} type="date" value={start} onChange={e=>setStart(e.target.value)}/></Label>
+      <button className={secondary} onClick={menuTemplate}>Download template</button>
       <Label name="Upload completed menu CSV"><input type="file" accept=".csv" onChange={e=>importMenu(e.target.files[0])}/></Label>
-      {imported&&<div><div className="max-h-48 overflow-auto">{imported.map((r,i)=><p key={i}>{r.date} · {r.meal} · {r.dish}</p>)}</div><button className={primary} onClick={confirmImport}>Confirm import with name above</button></div>}
+      {imported&&<div><div className="max-h-48 overflow-auto">{imported.map((r,i)=><p key={i}>{r.date} · {r.meal} · {r.dish}</p>)}</div><button className={primary} onClick={confirmImport}>Import using new menu name above</button></div>}
+      </div>
       <button disabled={!dirty||busy} className={primary} onClick={saveLibrary}>Save library</button>
     </section>}
-    {tab==='Recipes'&&<section className={card}><h2 className="text-xl font-black">Recipe library</h2>
+    {!countsOnly&&tab==='Recipes'&&<section className={card}><h2 className="text-xl font-black">Recipe library</h2>
       <Label name="Dish"><select className={field} value={dish} onChange={e=>setDish(e.target.value)}><option value="">Select a dish</option>{[...new Set([...allDishes,...Object.keys(doc.recipes)])].sort().map(d=><option key={d}>{d}</option>)}</select></Label>
       {dish&&<><Label name="Batch yield in portions"><input className={field} type="number" min="1" value={recipe.yield} onChange={e=>updateRecipe({yield:Math.max(1,Number(e.target.value))})}/></Label>
       {recipe.lines.map((l,i)=><div key={i} className="grid grid-cols-[1fr_100px_auto] gap-2"><select className={field} value={l.item} onChange={e=>updateRecipe({lines:recipe.lines.map((v,j)=>j===i?{...v,item:Number(e.target.value)}:v)})}>{kitchen.map(x=><option key={x.id} value={x.id}>{x.name} ({x.unit})</option>)}</select>
@@ -262,14 +358,28 @@ export default function KitchenPlanning({preview=false}) {
       <button disabled={!kitchen.length} className={secondary} onClick={()=>updateRecipe({lines:[...recipe.lines,{item:Number(kitchen[0].id),qty:0}]})}>Add inventory ingredient</button>
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={recipe.approved} disabled={!recipe.lines.length||recipe.lines.some(l=>!(l.qty>0))} onChange={e=>editDoc(d=>({...d,recipes:{...d.recipes,[dish]:{...recipe,approved:e.target.checked}}}))}/> Chef verified batch quantities and yield</label>
       <p className="text-xs text-slate-500">Enter the total amount for the batch in the existing item's stock unit. Register missing ingredients in Kitchen first.</p></>}
+      <div className="space-y-3 rounded-xl border p-4">
+        <h3 className="font-bold">Recipe CSV</h3>
+        <p className="text-sm text-slate-600">Use one row per ingredient. Enter the same batch portions for each row of a dish and match the Kitchen item name and unit exactly. Imported recipes require verification.</p>
+        <button className={secondary} onClick={()=>download('recipe-template.csv',[['Dish','Batch_portions','Ingredient','Quantity','Unit'],...allDishes.map(d=>[d,'','','',''])])}>Download recipe template</button>
+        <Label name="Upload recipe CSV"><input type="file" accept=".csv" onChange={e=>importRecipes(e.target.files[0])}/></Label>
+        {recipeImport&&<><div className="max-h-56 overflow-auto">{recipeImport.map((r,i)=><p key={i} className={r.item?'text-sm':'text-sm text-amber-700'}>{r.dish} · {r.ingredient} · {r.qty} {r.unit} · {r.item?'Matched':'Unmatched'}</p>)}</div>
+        <button className={primary} disabled={recipeImport.some(r=>!r.item)} onClick={confirmRecipes}>Confirm recipe import</button></>}
+      </div>
       <button disabled={!dirty||busy} className={primary} onClick={saveLibrary}>Save library</button>
     </section>}
-    {tab==='Weekly budget'&&<section className="space-y-4">
-      <div className={card}><h2 className="text-xl font-black">1 · Week and guests</h2><div className="grid gap-3 md:grid-cols-3">
+    {!countsOnly&&tab==='Weekly budget'&&<section className="space-y-4">
+      <div className={card}><h2 className="text-xl font-black">1 · Week and guests</h2>
+      <p className="text-sm text-slate-600">Latest count session · {sessions.length?sessions.reduce((a,s)=>s.counted_on>a?s.counted_on:a,''):'No count recorded'}. Check that the ingredients were counted recently before approving.</p>
+      <div className="grid gap-3 md:grid-cols-3">
       <Label name="Shopping list name"><input className={field} value={name} onChange={e=>setName(e.target.value)}/></Label>
       <Label name="Menu"><select className={field} value={menu} disabled={!!sent} onChange={e=>changeMenu(e.target.value)}><option value="">Select menu</option>{Object.keys(doc.menus).map(m=><option key={m}>{m}</option>)}</select></Label>
-      <Label name="Monday of planning week"><input className={field} type="date" value={start} onChange={e=>editInput(()=>setStart(e.target.value))}/></Label></div>
+      <Label name="Monday of planning week"><input className={field} type="date" disabled={!!doc.menuDates?.[menu]} value={start} onChange={e=>editInput(()=>setStart(e.target.value))}/></Label></div>
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={fullBoard} onChange={e=>editInput(()=>setFullBoard(e.target.checked))}/> Full board</label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Label name="Staff meals per service"><input className={field} type="number" min="0" max="1000" value={staffMeals} onChange={e=>editInput(()=>setStaffMeals(Math.max(0,Math.min(1000,Math.floor(Number(e.target.value))))))}/></Label>
+        <Label name="Preparation buffer (%)"><input className={field} type="number" min="0" max="100" value={buffer} onChange={e=>editInput(()=>setBuffer(Math.max(0,Math.min(100,Number(e.target.value)))))}/></Label>
+      </div>
       <div className="flex flex-wrap gap-2"><button className={secondary} onClick={()=>editInput(()=>{setGuests(Array(7).fill(30));setCovers(days.map(()=>[30,30,30]));})}>Full occupancy · 30</button>
       <button className={secondary} onClick={()=>{const n=Number(window.prompt('Guests per day (0–30)',String(guests[0])));if(Number.isInteger(n)&&n>=0&&n<=30)editInput(()=>{setGuests(Array(7).fill(n));setCovers(days.map(()=>[n,n,n]));});}}>Apply same guests</button></div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">{days.map((d,i)=><Label key={d} name={d}><input className={field} type="number" min="0" max="30" value={guests[i]} onChange={e=>editInput(()=>{const n=Math.max(0,Math.min(30,Number(e.target.value)));setGuests(a=>a.map((v,j)=>i===j?n:v));setCovers(a=>a.map((v,j)=>i===j?[n,n,n]:v));})}/></Label>)}</div>
@@ -280,26 +390,51 @@ export default function KitchenPlanning({preview=false}) {
       {meals.map(m=><div key={m} className="mt-2"><strong>{m}</strong>{menuData[m][i].map((x,j)=>{const k=m+':'+i+':'+j;return x&&<div key={k} className="flex items-center justify-between gap-2 border-b py-1 text-sm"><span>{x}</span><label>Share % <input className="w-20 rounded border p-1" type="number" min="0" max="1000" value={rates[k]??100} onChange={e=>editInput(()=>setRates(v=>({...v,[k]:Math.max(0,Number(e.target.value))})))}/></label></div>;})}</div>)}</details>):<p>Create or select a menu first.</p>}
       {menuData&&<button className={secondary} onClick={confirmShares}>Confirm all displayed serving shares</button>}
       {menuData&&<div className="space-y-2 border-t pt-3"><h3 className="font-bold">Extra shopping items</h3><p className="text-xs text-slate-500">Add approved quantities for other departments or items outside the menu.</p>
+        <div className="flex flex-wrap gap-3">{departmentNames.map(d=><label key={d} className="flex items-center gap-1 text-sm">
+          <input type="checkbox" checked={includedDepartments.includes(d)} disabled={d==='Kitchen'} onChange={()=>toggleDepartment(d)}/>{d}</label>)}</div>
         <div className="flex flex-wrap gap-2"><select className={field} value={extraChoice} onChange={e=>setExtraChoice(e.target.value)}><option value="">Choose inventory item</option>{items.map(i=><option key={itemKey(i)} value={itemKey(i)}>{i.department} · {i.name} ({i.unit})</option>)}</select><button className={secondary} onClick={addExtra}>Add item</button><button className={secondary} onClick={addLowStock}>Add low-stock suggestions</button></div>
         {extras.map((e,i)=>{const item=items.find(x=>itemKey(x)===itemKey(e));return <div key={itemKey(e)} className="flex flex-wrap items-center gap-2 text-sm"><span>{item?.department} · {item?.name} ({item?.unit})</span><Label name="Buy"><input className="w-24 rounded border p-1" type="number" min="0" step="any" value={e.qty} onChange={ev=>updateExtra(i,{qty:Math.max(0,Number(ev.target.value))})}/></Label>
         <Label name="Price per unit"><input className="w-24 rounded border p-1" type="number" min="0" step="any" placeholder={String(item?.unit_price??'')} value={e.price??''} onChange={ev=>updateExtra(i,{price:ev.target.value===''?null:Math.max(0,Number(ev.target.value))})}/></Label>
         <button onClick={()=>editInput(()=>setExtras(a=>a.filter((_,j)=>i!==j)))}>Remove</button></div>;})}
       </div>}
+      <div className="space-y-3 border-t pt-3">
+        <h3 className="font-bold">Include open requests</h3>
+        <p className="text-xs text-slate-600">Match each request to an inventory item. Enter the additional quantity needed beyond the calculated budget.</p>
+        <div className="grid gap-2 md:grid-cols-3">
+          <select className={field} value={requestChoice} onChange={e=>setRequestChoice(e.target.value)}><option value="">Select request</option>
+          {openRequests.filter(r=>!requests.some(x=>x.request_id===Number(r.id))).map(r=><option key={r.id} value={r.id}>{r.urgency} · {r.department} · {r.item}</option>)}</select>
+          <select className={field} value={requestItem} onChange={e=>setRequestItem(e.target.value)}><option value="">Match inventory item</option>
+          {items.map(i=><option key={itemKey(i)} value={itemKey(i)}>{i.department} · {i.name} ({i.unit})</option>)}</select>
+          <input className={field} type="number" min="0" step="any" placeholder="Additional quantity" value={requestQty} onChange={e=>setRequestQty(e.target.value)}/>
+        </div>
+        <button className={secondary} onClick={addRequest}>Include request</button>
+        {requests.map(r=><div key={r.request_id} className="flex flex-wrap gap-3 text-sm"><span>Request #{r.request_id} · {items.find(i=>itemKey(i)===itemKey(r))?.name} · {r.qty} additional</span>
+          <button className="underline" onClick={()=>editInput(()=>setRequests(a=>a.filter(x=>x.request_id!==r.request_id)))}>Remove</button></div>)}
+      </div>
       <button disabled={!menu||dirty||busy||!!sent} className={primary} onClick={calculate}>Calculate budget</button></div>
       {result&&<div className={card}><h2 className="text-xl font-black">3 · Review shopping estimate</h2>
       {result.incomplete&&<div className="rounded-xl bg-amber-50 p-3 text-sm">Incomplete estimate. {result.missing.length} dishes need verified recipes. {result.unreviewed?.length||0} serving shares need confirmation. Check missing prices.</div>}
       {result.missing.length>0&&<details><summary className="cursor-pointer font-bold">Missing recipes</summary>{result.missing.map(d=><button key={d} className="mr-2 text-sm underline" onClick={()=>{setDish(d);setTab('Recipes');}}>{d}</button>)}</details>}
-      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{['Ingredient','Needed','Stock','Incoming','Buy','Price','Cost'].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>
+      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{['Ingredient','Needed','Stock','Buy','Price','Cost'].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>
       {result.lines.map(l=><tr key={itemKey(l)} className="border-t"><td className="p-2"><button className="font-bold underline" onClick={()=>setExpanded(expanded===itemKey(l)?null:itemKey(l))}>{l.department} · {l.name}</button>
-      {expanded===itemKey(l)&&<div className="text-xs">{l.sources.map((s,i)=><p key={i}>{days[s.day]} {s.meal} · {s.dish} · {quantity(s.qty)} {l.unit}</p>)}</div>}</td><td>{quantity(l.need)} {l.unit}</td><td>{l.stock}</td><td>{l.incoming}</td>
-      {['qty','price'].map(k=><td key={k}><input className="w-20 rounded border p-1" disabled={!!sent} type="number" min="0" step="any" value={overrides[l.id]?.[k]??(k==='qty'?quantity(l.buy):l.price??'')} onChange={e=>{const v=e.target.value===''?null:Math.max(0,Number(e.target.value));setOverrides(o=>({...o,[l.id]:{...o[l.id],[k]:v}}));setNeedsCalc(true);setReady(false);}}/></td>)}<td>{money(l.cost)}</td></tr>)}
+      {expanded===itemKey(l)&&<div className="text-xs">{l.sources.map((s,i)=><p key={i}>{days[s.day]} {s.meal} · {s.dish} · {quantity(s.qty)} {l.unit}</p>)}</div>}</td><td>{quantity(l.need)} {l.unit}</td><td>{l.stock}</td>
+      {['qty','price'].map(k=><td key={k}><input className="w-20 rounded border p-1" disabled={!!sent} type="number" min="0" step="any" value={overrides[itemKey(l)]?.[k]??overrides[l.id]?.[k]??(k==='qty'?quantity(l.buy):l.price??'')} onChange={e=>{const v=e.target.value===''?null:Math.max(0,Number(e.target.value));setOverrides(o=>({...o,[itemKey(l)]:{...o[itemKey(l)],[k]:v}}));setNeedsCalc(true);setReady(false);}}/></td>)}<td>{money(l.cost)}</td></tr>)}
       </tbody></table></div>
       <strong className="block text-xl">{result.incomplete?'Known subtotal':'Estimated purchase'} · {money(result.total)}</strong>
+      {result.menu_cost!=null&&<p className="text-sm text-slate-600">Estimated value of menu ingredients · {money(result.menu_cost)}</p>}
+      {!sent&&<details className="rounded-xl border p-3">
+        <summary className="cursor-pointer font-bold">Edit shopping quantities by CSV</summary>
+        <p className="my-2 text-sm text-slate-600">Download the current lines, edit Buy and Price only, then upload and review. Omitted lines remain unchanged.</p>
+        <button className={secondary} onClick={()=>download('shopping-template.csv',[['Source','ID','Item','Unit','Buy','Price'],...result.lines.map(l=>[l.source_table,l.id,l.name,l.unit,l.buy,l.price])])}>Download shopping template</button>
+        <Label name="Upload completed shopping CSV"><input type="file" accept=".csv" onChange={e=>importShopping(e.target.files[0])}/></Label>
+        {shoppingImport&&<><div>{shoppingImport.map(r=><p key={itemKey(r.item)} className="text-sm">{r.item.name} · {r.qty} {r.item.unit} · {money(r.price)}</p>)}</div>
+        <button className={primary} onClick={confirmShopping}>Apply reviewed changes</button></>}
+      </details>}
       <p className="text-xs text-slate-500">Change quantities and prices using the fields, then calculate again. Stock and prices are refreshed when saving.</p>
       {needsCalc&&<button className={primary} disabled={busy} onClick={calculate}>Recalculate edited estimate</button>}
       <div className="flex flex-wrap gap-2"><button className={secondary} onClick={()=>print('budget')}>Print budget / PDF</button><button className={secondary} onClick={()=>download('shopping.csv',[['Item','Unit','Buy','Price','Cost'],...result.lines.map(l=>[l.name,l.unit,quantity(l.buy),l.price,l.cost])])}>Export shopping CSV</button>
       {!sent&&<><button disabled={busy||needsCalc} className={primary} onClick={()=>savePlan()}>Save budget</button><label className="flex gap-2 text-sm"><input type="checkbox" disabled={needsCalc} checked={ready} onChange={e=>setReady(e.target.checked)}/> Reviewed</label><button disabled={busy||needsCalc||!ready||result.incomplete} className={primary} onClick={()=>savePlan(true)}>Send to Needs</button></>}
-      {sent&&(preview?<span className="text-sm font-bold">Sample list sent to preview Needs · #{sent}</span>:<Link className={primary} to="/needs">Open Needs · #{sent}</Link>)}</div></div>}
+      {sent&&(preview?<span className="text-sm font-bold">Sample list sent to preview Needs · #{sent}</span>:<Link className={primary} to={"/needs?list="+sent}>Open Needs · #{sent}</Link>)}</div></div>}
     </section>}
     {tab==='Stock counts'&&<section className={card}><h2 className="text-xl font-black">Physical stock counts</h2>
       <div className="grid gap-3 md:grid-cols-3"><Label name="Count date"><input type="date" className={field} value={countDate} onChange={e=>setCountDate(e.target.value)}/></Label>
@@ -312,18 +447,8 @@ export default function KitchenPlanning({preview=false}) {
       <button disabled={busy} className={primary} onClick={postCounts}>Review & post counts</button>
       <details><summary className="cursor-pointer font-bold">Count history</summary>{sessions.map(s=><p key={s.id}>{s.counted_on} · {s.reference_label} · {s.lines?.length} items</p>)}</details>
     </section>}
-    {tab==='Receipts'&&<section className={card}><h2 className="text-xl font-black">Enter a mixed receipt</h2>
-      <div className="grid gap-3 md:grid-cols-3">{[['supplier','Supplier'],['reference','Receipt number'],['date','Purchase date']].map(([k,label])=><Label key={k} name={label}><input className={field} type={k==='date'?'date':'text'} value={receiptHeader[k]} onChange={e=>setReceiptHeader(r=>({...r,[k]:e.target.value}))}/></Label>)}</div>
-      <Label name="Inventory item"><select className={field} value={receiptLine.choice} onChange={e=>setReceiptLine(r=>({...r,choice:e.target.value}))}><option value="">Choose item</option>{items.map(i=><option key={itemKey(i)} value={itemKey(i)}>{i.department} · {i.name} ({i.unit})</option>)}</select></Label>
-      <div className="grid gap-3 md:grid-cols-3">{[['packs','Number of packs'],['size','Stock units per pack'],['total','Printed line total (KES)']].map(([k,label])=><Label key={k} name={label}><input className={field} type="number" min="0" step="any" value={receiptLine[k]} onChange={e=>setReceiptLine(r=>({...r,[k]:e.target.value}))}/></Label>)}</div>
-      <button className={secondary} onClick={addReceiptLine}>Add line</button>
-      {receiptLines.map((l,i)=><div key={i} className="flex flex-wrap justify-between gap-2 border-b py-2 text-sm"><span>{l.name} · {quantity(l.packs*l.size)} {l.unit} · {money(l.total/(l.packs*l.size))} / {l.unit} · {money(l.total)}</span><button onClick={()=>setReceiptLines(a=>a.filter((_,j)=>i!==j))}>Remove</button></div>)}
-      <button disabled={busy||!receiptLines.length} className={primary} onClick={createReceipt}>Save draft for review</button>
-      <p className="text-xs text-slate-500">Review receipt details in Stock tools before an administrator posts it to stock.</p>
-      {!preview&&<Link className={secondary} to="/stock-planning#receipts">Open receipt review and photo upload</Link>}
-    </section>}
-    {tab==='Saved budgets'&&<section className={card}><h2 className="text-xl font-black">Saved budgets</h2>{plans.length===0&&<p>No budgets saved yet.</p>}
-      {plans.map(p=><div key={p.id} className="flex flex-wrap items-center justify-between gap-3 border-b py-3"><div><strong>{p.name}</strong><p className="text-xs">{p.inputs.starts_on} · {money(p.snapshot.total)} · {p.shopping_list_id?'Sent to Needs':'Draft'}</p></div><button className={secondary} onClick={()=>resume(p)}>Open</button><button className={secondary} onClick={()=>downloadBudget(p.id)}>PDF</button><button disabled={busy} className={secondary} onClick={()=>showSpend(p)}>Spend report</button></div>)}
+    {!countsOnly&&tab==='Saved budgets'&&<section className={card}><h2 className="text-xl font-black">Saved budgets</h2>{plans.length===0&&<p>No budgets saved yet.</p>}
+      {plans.map(p=><div key={p.id} className="flex flex-wrap items-center justify-between gap-3 border-b py-3"><div><strong>{p.name}</strong><p className="text-xs">{p.inputs.starts_on} · {money(p.snapshot.total)} · {p.shopping_list_id?'Sent to Needs':'Draft'}</p></div><button className={secondary} onClick={()=>resume(p)}>Open</button><button className={secondary} onClick={()=>downloadBudget(p.id)}>PDF</button><button disabled={busy} className={secondary} onClick={()=>showSpend(p)}>Spend report</button><button disabled={busy} className="text-sm font-bold text-red-700" onClick={()=>deletePlan(p)}>Delete draft</button></div>)}
       {spend&&<div className="space-y-3 rounded-xl border p-4"><h3 className="font-bold">{spend.name} · Spending</h3><p>Planned {money(spend.planned)} · Linked posted receipts {money(spend.actual)} · Difference {money(spend.variance)}</p>
       {spend.incomplete&&<p className="text-amber-700">Actual spending is incomplete until relevant KES receipts are linked and posted.</p>}
       {spend.receipts.map(r=><p key={r.id} className="text-sm">{r.receipt_title||r.supplier_name} · {r.status} · {r.currency} {r.total}</p>)}
