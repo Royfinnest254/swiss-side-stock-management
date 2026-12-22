@@ -1,0 +1,949 @@
+{
+  "1": {
+    "Breakfast": [
+      [
+        "Oats porridge",
+        "boiled eggs",
+        "lemon pancake",
+        "assorted yoghurt",
+        "Assorted fruits platter",
+        "Soya milk",
+        "Packet milk",
+        "Fresh Juice",
+        "Homemade granolla",
+        "Bread",
+        "Kenyan Tea",
+        "Hot water",
+        "Coffee",
+        "Banana"
+      ],
+      [
+        "Kenyan Porridge",
+        "Spanish Omellette",
+        "Arrow roots",
+        "Banana Bread",
+        "Maandazi",
+        "Assorted yoghurt",
+        "Assorted fruits platter",
+        "Soya milk",
+        "Packet milk",
+        "Fresh juice",
+        "Granolla",
+        "Kenyan Tea",
+        "Coffee",
+        "Hot water",
+        "Banana"
+      ],
+      [
+        "Scrambled eggs",
+        "Pancakes",
+        "Chhicken Sausages",
+        "Hash brown",
+        "Cinnamon rolls",
+        "Yoghurt Assorted",
+        "Fruit platter",
+        "Soya Milk",
+        "Packed milk",
+        "Fresh juice",
+        "Kenyan tea",
+        "Granolla",
+        "Coffee",
+        "Hot Water",
+        "Assorted fruits platter",
+        "Banana"
+      ],
+      [
+        "Oats porridge",
+        "Pancake",
+        "Saute Potatoes",
+        "Poached eggs",
+        "Donuts",
+        "Hot water",
+        "Kenyan Tea",
+        "Granolla",
+        "Coffee",
+        "Assorted Yogurt",
+        "Soya milk",
+        "Assorted fruits platter",
+        "Banana"
+      ],
+      [
+        "Kenyan Porridge",
+        "Boiled eggs",
+        "Fluffy pancakes",
+        "Beef sausage",
+        "Bread",
+        "Assorted yoghurt",
+        "Kenyan Tea",
+        "Granolla",
+        "Coffee",
+        "Hot water",
+        "Packed milk",
+        "Assorted fruits platter",
+        "Soya Mik",
+        "Cocktail juice",
+        "Banana"
+      ],
+      [
+        "Hot porridge",
+        "Plain omellette",
+        "Meat balls",
+        "Pan crepes",
+        "Bread",
+        "Assorted yoghurt",
+        "Kenyan Tea",
+        "Granolla",
+        "Coffee",
+        "Hot water",
+        "Banana",
+        "Assorted fruits platter"
+      ],
+      [
+        "Scrambled egss",
+        "Vegetable spring rolls",
+        "Cinnamon pancake",
+        "Plain croissant",
+        "Hot water",
+        "Assorted Youghurt",
+        "Kenyan Tea",
+        "Granolla",
+        "Coffee",
+        "Fresh juice",
+        "Banana",
+        "Assorted fruits platter",
+        "Cornflakes",
+        "Beef sausage"
+      ]
+    ],
+    "Lunch": [
+      [
+        "Egg curry",
+        "Steamed rice",
+        "Steamed cabbage",
+        "Ovacado salad",
+        "Bread",
+        "Assorted fruits Platter",
+        "Tartar sauce",
+        "Condiments"
+      ],
+      [
+        "Stew garden peas",
+        "Buttered spagheti",
+        "Mixed vegetable",
+        "Greek salad",
+        "Bread",
+        "Assorted fruit cut",
+        "Condiments",
+        "A thousand island sauce"
+      ],
+      [
+        "Coconut stew beans",
+        "Spaghetti al pomodoro",
+        "Buttered carrot and french beans",
+        "Beetroot salad",
+        "Assorted fruit cut",
+        "A thousand island sauce",
+        "Conditments",
+        "Tartar Sause"
+      ],
+      [
+        "Stir fried liver",
+        "Mashed potatoes",
+        "Creamed Stir fry vegetables",
+        "Creamy corn salad",
+        "Assorted fruit cuts",
+        "Condiments"
+      ],
+      [
+        "Beef bolonges",
+        "Spaghetti buttered",
+        "Fried Cabbage",
+        "Assorted fruit cuts",
+        "Carrot and pineapples salad",
+        "Tartar Sause",
+        "A thousand island sauce"
+      ],
+      [
+        "Penne Mac-cheese",
+        "Steamed lentils",
+        "vegetables jaifrezi",
+        "Mashed potatoes",
+        "Coleslaw Salad",
+        "lamb stew",
+        "Seasonal vegetables",
+        "steam rice",
+        "Fruit cut platter"
+      ],
+      [
+        "Lamb stew",
+        "Steam rice",
+        "Seasonal vegetables",
+        "Yellow dal curry",
+        "Assorted fruit cut platter",
+        "Chicken ceaser salad"
+      ]
+    ],
+    "Dinner": [
+      [
+        "Creamed carrot soup",
+        "Lamb rogan josh",
+        "Roast potato wedges",
+        "Steamed rice",
+        "Vichy carrots",
+        "Chana dal",
+        "Chocolate cake",
+        "Hot water",
+        "Chocolate sauce"
+      ],
+      [
+        "Pumpkin Soup",
+        "Plain pilau rice",
+        "Chicken Tikka",
+        "Nan bread",
+        "Dal tadka",
+        "Cream spinach",
+        "Carrot cake",
+        "Custurd sause",
+        "Hot water"
+      ],
+      [
+        "Creamed vegetable soup",
+        "Beef stroganoff",
+        "Jollof rice",
+        "French fries",
+        "Marta Pannee",
+        "Vegetable jaffrize",
+        "Lemon pie",
+        "Custard sauce",
+        "Strawberry sauce"
+      ],
+      [
+        "Pan seared fish",
+        "Mashed irish potatoes",
+        "Plain rice",
+        "Vegetable rattatouille",
+        "Yellow dal",
+        "Fruits salad & Youghurt",
+        "Guocamole n garlic bread"
+      ],
+      [
+        "Carrot and Ginger soup",
+        "Carrot chapati",
+        "Stew kidney beans",
+        "Fried spinach",
+        "Safron Rice",
+        "Irish lamb stew",
+        "Apple pie",
+        "Custard sauce"
+      ],
+      [
+        "Grilled rosemary Chicken",
+        "Vegetable Rice",
+        "Herbed potato wedges",
+        "Chana dal",
+        "Buttered brocolli",
+        "Red cabbage salad",
+        "Assorted fruit cut",
+        "Tartar sauce"
+      ],
+      [
+        "Creamed butternut soup",
+        "Beef lasagna",
+        "Stir fried rice",
+        "Stir fry vegetables",
+        "Vegetable curry",
+        "Fruit cuts",
+        "Passion mousse"
+      ]
+    ]
+  },
+  "2": {
+    "Breakfast": [
+      [
+        "Kenyan porridge",
+        "Boiled Eggs",
+        "Maize on cob",
+        "Chicken sausage",
+        "plain pancake",
+        "Yoghurts",
+        "Packed milk",
+        "Soya",
+        "Granolla",
+        "Hot water",
+        "Coffee",
+        "Kenyan Tea",
+        "Bread",
+        "Pineapple mint juice"
+      ],
+      [
+        "Arrow roots",
+        "Spanish ommellete",
+        "Plain pancake",
+        "Baked beans",
+        "Cinnamon rolls",
+        "Bread",
+        "Beetroot juice",
+        "Youghurt",
+        "Packet milk",
+        "Coffee",
+        "Kenyan Tea",
+        "Hot water",
+        "Granolla"
+      ],
+      [
+        "Oats Porridge",
+        "Meat balls",
+        "Lemon pancake",
+        "Gratin potatoes",
+        "Boiled eggs",
+        "Bread",
+        "Corn flakes",
+        "Granolla",
+        "Tea",
+        "Coffee",
+        "Cocktail juice",
+        "Milk",
+        "Packet milk",
+        "Soya",
+        "Yoghurt"
+      ],
+      [
+        "Beef sausage",
+        "Potato cheese crouquets",
+        "Baked beans",
+        "Plain omellete",
+        "Doughnuts",
+        "Beet juice",
+        "Packet milk",
+        "Soya",
+        "Coffee",
+        "Kenyan Tea",
+        "Hot water"
+      ],
+      [
+        "Kenya Porredge",
+        "Sauted Potatoes",
+        "Boiled eggs",
+        "Pancake",
+        "Spring rolls",
+        "Bread",
+        "Yoghurt",
+        "Milk",
+        "Soya milk"
+      ],
+      [
+        "Steamed sweet potatoes",
+        "Scrambled eggs",
+        "Baked beans",
+        "Meat balls",
+        "Maandazi",
+        "Granolla",
+        "Cornflakes",
+        "Milk",
+        "Soya",
+        "Cocktail juice"
+      ],
+      [
+        "Oats Porridge",
+        "Hash brown",
+        "Spanish Ommellete",
+        "Cinnamon pancake",
+        "Baked beans",
+        "Bread",
+        "Yoghurt",
+        "Kenyan Tea",
+        "Granolla",
+        "Hot water",
+        "Beetroot juice"
+      ]
+    ],
+    "Lunch": [
+      [
+        "Stewed peas",
+        "Fried cabbage",
+        "Plain pilau rice",
+        "Fruit cuts",
+        "Avocado salad",
+        "Bread",
+        "Condiments"
+      ],
+      [
+        "Stir-fried ox liver",
+        "Pasta primavera",
+        "Vegetable curry",
+        "Steamed green grains",
+        "Coleslaw salad",
+        "Assorted fruit cut",
+        "Condiments"
+      ],
+      [
+        "Egg curry",
+        "vichy carrots",
+        "plain rice",
+        "coconut stew beans",
+        "couscous salad",
+        "assorted fruit cuts",
+        "Bread",
+        "Condiments"
+      ],
+      [
+        "Buttered spaghetti",
+        "Beef bolognase",
+        "mixed vegetables",
+        "beetroot salad",
+        "condiments",
+        "sauces"
+      ],
+      [
+        "penne",
+        "githeri",
+        "fried cabbage",
+        "creamed lentils",
+        "bread",
+        "greek salad",
+        "assorted fruit cut",
+        "condiments",
+        "sauces"
+      ],
+      [
+        "Egg curry",
+        "vegetable rice",
+        "mixed vegetables",
+        "steamed yellow beans",
+        "corn salad",
+        "fruits",
+        "condiments",
+        "sauces"
+      ],
+      [
+        "french fries",
+        "Spagheti pomodoro",
+        "stir fried vegetables",
+        "Assorted fruit cuts",
+        "creamy ceaser salad",
+        "condiments",
+        "sauces"
+      ]
+    ],
+    "Dinner": [
+      [
+        "Lamb navarin",
+        "jollof rice",
+        "szwechuan potatoes",
+        "kenyan polenta",
+        "creamed spinach",
+        "vanilla cake",
+        "custard sauce",
+        "cucumber sauce",
+        "condiments",
+        "sauces"
+      ],
+      [
+        "peas soup",
+        "beer buttered fish",
+        "matar paneer",
+        "french fries",
+        "risi bisi rice",
+        "chocolate cake",
+        "chocolate sauce",
+        "water"
+      ],
+      [
+        "fish soup",
+        "ewet fried beef steak",
+        "chana dal",
+        "viazi karai",
+        "plain biryani rice",
+        "lemon pie",
+        "strawberry sauce"
+      ],
+      [
+        "oven roast chicken",
+        "stewed chicken",
+        "plain pilau",
+        "saute potatoes",
+        "vegetable rata toulle",
+        "corn creamy salad",
+        "fruits salad"
+      ],
+      [
+        "chicken noodles soup",
+        "lamb stew",
+        "panner stew",
+        "fried tomato rice",
+        "Roast potatoes",
+        "buttered mix veges",
+        "carrot cake",
+        "custard sauce"
+      ],
+      [
+        "creamed vegetables soup",
+        "pan seered fish",
+        "Dal takda",
+        "Carrot lacha",
+        "vegetable curry",
+        "steamed rice",
+        "vanilla cake",
+        "custard sauce"
+      ],
+      [
+        "lamb ragan josh",
+        "creamed lentils",
+        "vegetables jafeezi",
+        "mashed sweet potatoes",
+        "plain pilau",
+        "guagamole and garlic bread",
+        "Apple pie"
+      ]
+    ]
+  },
+  "3": {
+    "Breakfast": [
+      [
+        "Steamed sweet potatoes",
+        "Beef sausage",
+        "Boiled eggs",
+        "plain pancake",
+        "mango juice",
+        "corn flakes",
+        "Doughnuts",
+        "Bread",
+        "Granolla",
+        "Packed milk",
+        "Soya Milk",
+        "Coffee",
+        "Kenyan Tea",
+        "Hot water"
+      ],
+      [
+        "Boiled maize on cob",
+        "scrable eggs",
+        "lemon pancake",
+        "saute potatoes",
+        "cocktail juice",
+        "Bread",
+        "Granolla",
+        "Packed milk",
+        "Soya Milk",
+        "Coffee",
+        "Kenyan Tea",
+        "Hot water"
+      ],
+      [
+        "Kenyan porridge",
+        "Glazed cassava",
+        "Baked beans",
+        "Fluffy pancake",
+        "Spanish Ommellete",
+        "Beatroot juice",
+        "Cornflakes",
+        "Banana Bread",
+        "Granolla",
+        "Packed milk",
+        "Soya Milk",
+        "Coffee",
+        "Kenyan Tea",
+        "Hot water"
+      ],
+      [
+        "Potato cheese crougets",
+        "Chicken sausage",
+        "Poached eggs",
+        "Plain pancakes",
+        "Bread",
+        "Cocktail juice",
+        "Granolla",
+        "Packed milk",
+        "Soya Milk",
+        "Coffee",
+        "Kenyan Tea",
+        "Hot water"
+      ],
+      [
+        "Hot porridge",
+        "Glazed meat balls",
+        "Gratin potatoes",
+        "Baked beans",
+        "Cornflakes",
+        "Bouled eggs",
+        "Cinnamon rolls",
+        "Mango juice",
+        "Granolla",
+        "Packed milk",
+        "Soya Milk",
+        "Coffee",
+        "Kenyan Tea",
+        "Hot water"
+      ],
+      [
+        "Plain pancake",
+        "Hashbrown",
+        "Plain ommellete",
+        "Baked beans",
+        "Lemon Maandazi",
+        "Bread",
+        "Cocktail juice",
+        "Granolla",
+        "Packed milk",
+        "Soya Milk",
+        "Coffee",
+        "Kenyan Tea",
+        "Hot water"
+      ],
+      [
+        "Hot porridge",
+        "Poached eggs",
+        "Saute potatoes",
+        "Sauted beef sausage",
+        "Glazed cassava",
+        "croissant",
+        "Bread",
+        "Beetroot Juice",
+        "Granolla",
+        "Packed milk",
+        "Soya Milk",
+        "Coffee",
+        "Kenyan Tea",
+        "Hot water"
+      ]
+    ],
+    "Lunch": [
+      [
+        "Beef bolognes",
+        "Buttered spagheti",
+        "Peas stew",
+        "Vegetable korma",
+        "Fruit cut -Assorted",
+        "Beetroot salad",
+        "Condiments",
+        "Sauces"
+      ],
+      [
+        "Coconut stew beans",
+        "Mashed potatoes",
+        "Carrot lacha",
+        "Vegetable curry",
+        "Assorted fruit cut",
+        "Carrot pineapple salad"
+      ],
+      [
+        "Yellow Dal curry",
+        "Arrabbiata pasta",
+        "Mixed vegetables",
+        "Steak paprika fries",
+        "Assorted fruit cut",
+        "creamy corn salad"
+      ],
+      [
+        "Fried ox-liver",
+        "Steamed rice",
+        "Cream spinach",
+        "Ugali",
+        "Assorted fruit cuts",
+        "Carrot and cucumber salad"
+      ],
+      [
+        "Carbonara Pasta",
+        "Peas stew",
+        "Vichy carrots",
+        "Chapati",
+        "Assorted fruit cut",
+        "Coleslaw Salad"
+      ],
+      [
+        "Beef stew",
+        "Vegetable rice",
+        "Beef stew",
+        "Vegetable rice",
+        "Nan bread",
+        "Stewed lentils",
+        "Assorted fruit cuts",
+        "Chicken ceaser salad"
+      ],
+      [
+        "Buttered spaghetti",
+        "Egg curry",
+        "Fried cabbage",
+        "Saute potatoes",
+        "Red cabbage salad",
+        "Assorted Fruits cut"
+      ]
+    ],
+    "Dinner": [
+      [
+        "Creamed vegetable soup",
+        "Bread crambed fish",
+        "French fries",
+        "Steamed Rice",
+        "Vegetable curry",
+        "Creamed Green grams",
+        "Chocolate cake"
+      ],
+      [
+        "Pumpkin Soup",
+        "Dry fry beef steak",
+        "Chana Paneer Curry",
+        "Nan bread",
+        "Plain pilau",
+        "Mixed vegetables",
+        "Lemon pie"
+      ],
+      [
+        "Avocado salad",
+        "Butter chicken",
+        "Steamed rice",
+        "Mashed Irish potates",
+        "Mixed vegetables",
+        "Dal Tadka",
+        "Fruit salad and Yoghurt"
+      ],
+      [
+        "Chicken noodles soup",
+        "Lamb navarin",
+        "Pumpkin Chapati",
+        "Jollof rice",
+        "Creamed lentils",
+        "Fried spinach",
+        "Chocolate cake"
+      ],
+      [
+        "Butternut soup",
+        "Beef lasagna",
+        "Vegetable jefrezi",
+        "Roast pototaes",
+        "Fried tomato rice",
+        "Creamed lentils",
+        "Vanilla cake",
+        "Custard"
+      ],
+      [
+        "Greek salad",
+        "Grilled rosemary chicken",
+        "Mater paneer",
+        "Kenya polenta",
+        "Creamed Spinach",
+        "Plain rice",
+        "Fruit Salad"
+      ],
+      [
+        "Lamb stew",
+        "Mashed Potatoes",
+        "Mixed vegetables",
+        "Lentils",
+        "Creamed vegetable stew",
+        "Plain Byriani",
+        "Apple pie"
+      ]
+    ]
+  },
+  "4": {
+    "Breakfast": [
+      [
+        "Kenyan porridge",
+        "Beef sausage",
+        "Cinnamon pancake",
+        "Boiled eggs",
+        "Arrow roots",
+        "Mango juice",
+        "assorted fruits cut",
+        "kenyan chai ,coffe, hot water"
+      ],
+      [
+        "Scrambled eggs",
+        "boiled maize on cob",
+        "Pancake",
+        "cornflakes",
+        "Mandazi",
+        "Cocktail juice",
+        "assorted fruits cut",
+        "hot water, coffe, kenyan tea"
+      ],
+      [
+        "Oats porridge",
+        "Spinach omelette",
+        "Lemon pancake",
+        "Chicken sausage",
+        "Vegetable spring rolls",
+        "Beetroot juice",
+        "hot water,coffe ,kenyan chai",
+        "assortd fruit cut"
+      ],
+      [
+        "Kenyan porridge",
+        "poached egg",
+        "Fluffy pancake",
+        "Baked beans",
+        "Glazed cassava",
+        "Banana Bread",
+        "Mango juice",
+        "coffe,kenyan chai",
+        "assorted fruits cut"
+      ],
+      [
+        "Spinach omelette",
+        "Lemon pancake",
+        "Baked beans",
+        "Mandazi",
+        "Bread",
+        "Cocktail juice",
+        "coffee,kenyan chai",
+        "assorted fruits cut",
+        "home made granola"
+      ],
+      [
+        "Oats porridge",
+        "Plain doughnuts",
+        "Glazed meatballs",
+        "Boiled egg",
+        "Chocolate pancakes",
+        "gratin potatoes",
+        "Beetroot juice",
+        "kenyan chai,coffee",
+        "assorted fruits cut"
+      ],
+      [
+        "Vegetable Spring rolls",
+        "spanish omlette",
+        "Arrow roots",
+        "Lemon pancake",
+        "Cinnamon roll",
+        "Bread",
+        "Mango juice",
+        "kenyan chai,coffee",
+        "homemade granola"
+      ]
+    ],
+    "Lunch": [
+      [
+        "Lamb stew",
+        "Steamed rice",
+        "Seasonal vegetables",
+        "Yellow dal curry",
+        "assorted fruits cut",
+        "Chicken caesar salad"
+      ],
+      [
+        "Penne mac and cheese",
+        "Stewed lentils",
+        "vegetables jalrezi",
+        "Mashed potatoes",
+        "Coleslaw salad",
+        "Fruits"
+      ],
+      [
+        "Beef bolognese",
+        "Buttered spaghetti",
+        "Fried cabbage",
+        "Fruit cut",
+        "Carrot and pineappl salad"
+      ],
+      [
+        "Stir-fried liver",
+        "Mashed potatoes",
+        "Creamed lentils",
+        "Vegetables stir-fry",
+        "hot water",
+        "Fruits cut",
+        "creamy corn salad"
+      ],
+      [
+        "Coconut stewed beans",
+        "spaghetti al pomodoro",
+        "mix vegetables",
+        "beetroot salad",
+        "hot water",
+        "souces & condiments"
+      ],
+      [
+        "Stewed garden peas",
+        "pasta mac cheese",
+        "Mixed vegetables",
+        "hot water",
+        "Bread",
+        "Fruit cut"
+      ],
+      [
+        "Egg curry",
+        "steamed rice",
+        "Fried cabbage",
+        "Avocado salad",
+        "Bread",
+        "Fruit cut",
+        "hot water"
+      ]
+    ],
+    "Dinner": [
+      [
+        "Butternut soup",
+        "Beef lasagna",
+        "Stir-fried rice",
+        "Vegetable stir-fry",
+        "Stewed vegetabl korma",
+        "Passion mousse",
+        "Hot water"
+      ],
+      [
+        "Grilled rosemary chicken",
+        "Vegetables rice",
+        "Herbed roast potatoes",
+        "Chana dal",
+        "Buttered broccoli",
+        "Fruit cut",
+        "Red cabbage salad",
+        "hot water",
+        "condiments & souces"
+      ],
+      [
+        "Irish lamb stew",
+        "carrot lacha",
+        "Stewed kidney beans",
+        "Fried spinach",
+        "Saffron rice",
+        "Creamed vegetable soup",
+        "Apple pie",
+        "Hot water"
+      ],
+      [
+        "panseared fish",
+        "mashed irish potatoes",
+        "steamed basmati rice",
+        "vegetables ratatouille",
+        "yellow dal curry",
+        "guagamole 'n garalic bread",
+        "fruits salad ,plain yorghurt"
+      ],
+      [
+        "Fish chowder soup",
+        "Beef stroganoff",
+        "jollof rice",
+        "french frie",
+        "marta paneer",
+        "vegetables jalrezi",
+        "lemon pie",
+        "strawbery souce",
+        "hot water"
+      ],
+      [
+        "Creamed pumpkin soup",
+        "Plain pilau",
+        "Chicken tikka",
+        "Naan bread",
+        "Dal tadka",
+        "Carrot cake",
+        "Custard sauce",
+        "Hot water"
+      ],
+      [
+        "carrot ginger soup",
+        "lamb rogan josh",
+        "roast patatoe wedges",
+        "Steamed rice",
+        "Chana dal",
+        "buttered vichy carrots",
+        "chocolate cake",
+        "chocolate souce",
+        "hot water"
+      ]
+    ]
+  }
+}
