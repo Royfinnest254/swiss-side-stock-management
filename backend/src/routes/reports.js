@@ -138,89 +138,6 @@ const reorderSources = [
   ['gym_inventory', 'Gym'], ['general_supplies', 'General Supplies']
 ];
 
-async function getReorderCandidates(queryable = pool) {
-  const selects = reorderSources.map(([table, module]) => `
-    SELECT i.id,
-      CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS name,
-      i.quantity,
-      CONVERT(i.unit USING utf8mb4) COLLATE utf8mb4_unicode_ci AS unit,
-      i.unit_price, i.reorder_level, i.reorder_target,
-      CONVERT('${module}' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS department,
-      CONVERT('${table}' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS source_table
-    FROM \`${table}\` i
-    WHERE i.is_active = 1 AND i.is_folder = 0 AND i.item_type = 'stocked'
-      AND i.auto_reorder_enabled = 1 AND i.reorder_level > 0
-      AND i.reorder_target IS NOT NULL AND i.reorder_target > i.reorder_level
-      AND i.quantity < i.reorder_level
-  `).join(' UNION ALL ');
-  const [rows] = await queryable.query(`SELECT *, (reorder_target - quantity) AS suggested_quantity FROM (${selects}) AS eligible ORDER BY department, name`);
-  return rows;
-}
-
-async function getReorderList(listId, queryable = pool) {
-  const [lists] = await queryable.query('SELECT * FROM shopping_lists WHERE id = ? AND list_type = \'reorder\'', [listId]);
-  if (!lists.length) return null;
-  const [items] = await queryable.query('SELECT * FROM shopping_list_items WHERE list_id = ? ORDER BY department, name', [listId]);
-  return { ...lists[0], items };
-}
-
-async function getInventoryPickerItems(searchTerm = '', queryable = pool) {
-  const term = String(searchTerm || '').trim();
-  const selects = reorderSources.map(([table, department]) => `
-    SELECT i.id, CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS name,
-      i.quantity, CONVERT(i.unit USING utf8mb4) COLLATE utf8mb4_unicode_ci AS unit,
-      i.unit_price, i.reorder_level, i.reorder_target, i.parent_id,
-      CONVERT(COALESCE(i.item_type, 'stocked') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS item_type,
-      CONVERT(parent.name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS group_name,
-      CONVERT('${department}' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS department,
-      CONVERT('${table}' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS source_table
-    FROM \`${table}\` i
-    LEFT JOIN \`${table}\` parent ON parent.id = i.parent_id AND parent.is_folder = 1
-    WHERE i.is_active = 1 AND i.is_folder = 0
-      AND (? = '' OR CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci)
-  `).join(' UNION ALL ');
-  const params = reorderSources.flatMap(() => [term, `%${term}%`]);
-  const [rows] = await queryable.query(`SELECT * FROM (${selects}) AS inventory ORDER BY name, department LIMIT 200`, params);
-  return rows;
-}
-
-async function syncReorderDraft(connection, listId) {
-  const candidates = await getReorderCandidates(connection);
-  let added = 0;
-  const [existing] = await connection.query('SELECT * FROM shopping_list_items WHERE list_id = ? AND is_manual = 0 AND purchased = 0', [listId]);
-  for (const line of existing) {
-    const candidate = candidates.find(row => `${row.source_table}:${row.id}` === `${line.source_table}:${line.inventory_item_id}`);
-    if (!candidate && !line.is_edited && Number(line.is_included) !== 0) {
-      await connection.query('DELETE FROM shopping_list_items WHERE id = ?', [line.id]);
-    } else if (candidate && !line.is_edited) {
-      await connection.query(
-        'UPDATE shopping_list_items SET suggested_quantity = ?, unit = ?, price_per_unit = ?, total_cost = ? WHERE id = ?',
-        [candidate.suggested_quantity, candidate.unit, candidate.unit_price || 0, Number(candidate.suggested_quantity) * Number(candidate.unit_price || 0), line.id]
-      );
-    }
-  }
-
-  for (const candidate of candidates) {
-    const [found] = await connection.query(
-      'SELECT id FROM shopping_list_items WHERE list_id = ? AND source_table = ? AND inventory_item_id = ? AND purchased = 0 LIMIT 1',
-      [listId, candidate.source_table, candidate.id]
-    );
-    if (found.length) continue;
-    await connection.query(
-      `INSERT INTO shopping_list_items
-        (list_id, name, department, suggested_quantity, unit, price_per_unit, total_cost, is_manual, notes, module, inventory_item_id, source_table, is_edited, is_included)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, 1)`,
-      [listId, candidate.name, candidate.department, candidate.suggested_quantity, candidate.unit, candidate.unit_price || 0,
-        Number(candidate.suggested_quantity) * Number(candidate.unit_price || 0),
-        `Below minimum (${candidate.reorder_level} ${candidate.unit || ''}); suggested to restore to ${candidate.reorder_target} ${candidate.unit || ''}.`,
-        candidate.department, candidate.id, candidate.source_table]
-    );
-    added += 1;
-  }
-  await connection.query('UPDATE shopping_lists SET last_synced_at = NOW() WHERE id = ?', [listId]);
-  return { candidates, added };
-}
-
 router.put('/inventory-settings/:sourceTable/:itemId', async (req, res) => {
   const tables = new Set(reorderSources.map(([table]) => table));
   const { sourceTable, itemId } = req.params;
@@ -1117,186 +1034,12 @@ router.post('/email', async (req, res) => {
 });
 
 // =========================================================================
-// REORDER DRAFT — kept separate from manually created shopping lists
+// Saved shopping lists
 // =========================================================================
-router.get('/reorder-drafts', async (req, res) => {
-  try {
-    const [lists] = await pool.query(
-      "SELECT l.*, COUNT(i.id) AS line_count, COALESCE(SUM(CASE WHEN i.is_included = 1 AND i.purchased = 0 THEN i.total_cost ELSE 0 END), 0) AS estimated_total FROM shopping_lists l LEFT JOIN shopping_list_items i ON i.list_id = l.id WHERE l.list_type = 'reorder' GROUP BY l.id ORDER BY l.created_at DESC, l.id DESC"
-    );
-    res.json({ results: lists });
-  } catch (err) {
-    console.error('[Reorder Draft Library Error]', err);
-    res.status(500).json({ error: 'Could not load saved reorder drafts.' });
-  }
-});
-
-router.post('/reorder-drafts', async (req, res) => {
-  const name = String(req.body.name || '').trim();
-  if (!name) return res.status(400).json({ error: 'Give this reorder draft a name.' });
-  if (name.length > 255) return res.status(400).json({ error: 'Draft names must be 255 characters or fewer.' });
-  try {
-    const [result] = await pool.query(
-      "INSERT INTO shopping_lists (name, status, list_type) VALUES (?, 'Draft', 'reorder')",
-      [name]
-    );
-    res.status(201).json({ id: result.insertId, name, status: 'Draft', list_type: 'reorder', items: [] });
-  } catch (err) {
-    console.error('[Reorder Draft Create Error]', err);
-    res.status(500).json({ error: 'Could not create the reorder draft.' });
-  }
-});
-
-router.get('/reorder-drafts/inventory-picker', async (req, res) => {
-  try {
-    res.json({ results: await getInventoryPickerItems(req.query.search) });
-  } catch (err) {
-    console.error('[Reorder Inventory Picker Error]', err);
-    res.status(503).json({ error: 'Could not search inventory. Check that each department inventory table and its required columns are present; use the database check script and backend log for the specific missing object.' });
-  }
-});
-
-router.get('/reorder-drafts/:id', async (req, res) => {
-  try {
-    const list = await getReorderList(req.params.id);
-    if (!list) return res.status(404).json({ error: 'Reorder draft not found.' });
-    res.json({ list, candidates: await getReorderCandidates() });
-  } catch (err) {
-    console.error('[Reorder Draft Detail Error]', err);
-    res.status(500).json({ error: 'Could not load this reorder draft.' });
-  }
-});
-
-router.post('/reorder-drafts/:id/refresh', async (req, res) => {
-  const connection = await pool.getConnection();
-  try {
-    await connection.beginTransaction();
-    const [lists] = await connection.query("SELECT id FROM shopping_lists WHERE id = ? AND list_type = 'reorder' FOR UPDATE", [req.params.id]);
-    if (!lists.length) {
-      await connection.rollback();
-      return res.status(404).json({ error: 'Reorder draft not found.' });
-    }
-    const { candidates, added } = await syncReorderDraft(connection, Number(req.params.id));
-    await connection.commit();
-    res.json({ success: true, list: await getReorderList(req.params.id), candidates, added });
-  } catch (err) {
-    await connection.rollback();
-    console.error('[Reorder Draft Refresh Error]', err);
-    res.status(500).json({ error: 'Could not refresh this reorder draft.' });
-  } finally {
-    connection.release();
-  }
-});
-
-router.get('/reorder-drafts/:id/pdf', async (req, res) => {
-  try {
-    const list = await getReorderList(req.params.id);
-    if (!list) return res.status(404).json({ error: 'Reorder draft not found.' });
-    const openItems = (list.items || []).filter(item => Number(item.is_included) !== 0 && !item.purchased);
-    const pdfBuffer = await generateShoppingListPDF(list, openItems);
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="Swiss_Side_Reorder_${String(list.name || 'Draft').replace(/[^a-z0-9-_]+/gi, '_')}.pdf"`);
-    res.send(pdfBuffer);
-  } catch (err) {
-    console.error('[Reorder Draft PDF Error]', err);
-    res.status(500).json({ error: 'Server error generating this reorder draft PDF.' });
-  }
-});
-
-router.get('/reorder-draft', async (req, res) => {
-  try {
-    const [lists] = await pool.query("SELECT id FROM shopping_lists WHERE list_type = 'reorder' AND status IN ('Draft', 'Active') ORDER BY id DESC LIMIT 1");
-    if (!lists.length) return res.json({ list: null, candidates: await getReorderCandidates() });
-    res.json({ list: await getReorderList(lists[0].id), candidates: await getReorderCandidates() });
-  } catch (err) {
-    console.error('[Reorder Draft Load Error]', err);
-    res.status(500).json({ error: 'Could not load the reorder draft.' });
-  }
-});
-
-router.post('/reorder-draft/refresh', async (req, res) => {
-  const connection = await pool.getConnection();
-  try {
-    await connection.beginTransaction();
-    const candidates = await getReorderCandidates(connection);
-    const [lists] = await connection.query("SELECT id FROM shopping_lists WHERE list_type = 'reorder' AND status IN ('Draft', 'Active') ORDER BY id DESC LIMIT 1 FOR UPDATE");
-    let listId = lists[0]?.id;
-    if (!listId) {
-      const [created] = await connection.query("INSERT INTO shopping_lists (name, status, list_type) VALUES ('Generated Reorder Draft', 'Draft', 'reorder')");
-      listId = created.insertId;
-    }
-
-    let added = 0;
-    const [existing] = await connection.query('SELECT * FROM shopping_list_items WHERE list_id = ? AND is_manual = 0 AND purchased = 0', [listId]);
-    for (const line of existing) {
-      const key = `${line.source_table}:${line.inventory_item_id}`;
-      const candidate = candidates.find(row => `${row.source_table}:${row.id}` === key);
-      if (!candidate && !line.is_edited) {
-        await connection.query('DELETE FROM shopping_list_items WHERE id = ?', [line.id]);
-      } else if (candidate && !line.is_edited) {
-        await connection.query(
-          'UPDATE shopping_list_items SET suggested_quantity = ?, unit = ?, price_per_unit = ?, total_cost = ? WHERE id = ?',
-          [candidate.suggested_quantity, candidate.unit, candidate.unit_price || 0, Number(candidate.suggested_quantity) * Number(candidate.unit_price || 0), line.id]
-        );
-      }
-    }
-
-    for (const candidate of candidates) {
-      const [found] = await connection.query(
-        'SELECT id FROM shopping_list_items WHERE list_id = ? AND source_table = ? AND inventory_item_id = ? AND purchased = 0 LIMIT 1',
-        [listId, candidate.source_table, candidate.id]
-      );
-      if (found.length) continue;
-      await connection.query(
-        `INSERT INTO shopping_list_items
-          (list_id, name, department, suggested_quantity, unit, price_per_unit, total_cost, is_manual, notes, module, inventory_item_id, source_table, is_edited)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0)`,
-        [listId, candidate.name, candidate.department, candidate.suggested_quantity, candidate.unit, candidate.unit_price || 0,
-          Number(candidate.suggested_quantity) * Number(candidate.unit_price || 0),
-          `Below minimum (${candidate.reorder_level} ${candidate.unit || ''}); suggested to restore to ${candidate.reorder_target} ${candidate.unit || ''}.`,
-          candidate.department, candidate.id, candidate.source_table]
-      );
-      added += 1;
-    }
-    await connection.query('UPDATE shopping_lists SET last_synced_at = NOW() WHERE id = ?', [listId]);
-    await connection.commit();
-    res.json({ success: true, list: await getReorderList(listId), candidates, added });
-  } catch (err) {
-    await connection.rollback();
-    console.error('[Reorder Draft Refresh Error]', err);
-    res.status(500).json({ error: 'Could not refresh the reorder draft.' });
-  } finally {
-    connection.release();
-  }
-});
-
-router.get('/reorder-draft/pdf', async (req, res) => {
-  try {
-    const [lists] = await pool.query(
-      "SELECT id FROM shopping_lists WHERE list_type = 'reorder' AND status IN ('Draft', 'Active') ORDER BY id DESC LIMIT 1"
-    );
-    if (!lists.length) return res.status(404).json({ error: 'There is no generated reorder draft to download.' });
-
-    const list = await getReorderList(lists[0].id);
-    const openItems = (list?.items || []).filter(item => !item.purchased);
-    const pdfBuffer = await generateShoppingListPDF(list, openItems);
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="Swiss_Side_Reorder_Draft_${new Date().toISOString().slice(0, 10)}.pdf"`);
-    res.send(pdfBuffer);
-  } catch (err) {
-    console.error('[Reorder Draft PDF Error]', err);
-    res.status(500).json({ error: 'Server error generating the reorder draft PDF.' });
-  }
-});
-
-// =========================================================================
-// SECTION 13 — MANUAL SHOPPING LISTS REST ROUTING
-// =========================================================================
-
 // GET /api/reports/shopping-lists — List all shopping lists
 router.get('/shopping-lists', async (req, res) => {
   try {
-    const [rows] = await pool.query("SELECT * FROM shopping_lists WHERE list_type = 'manual' ORDER BY created_at DESC");
+    const [rows] = await pool.query("SELECT * FROM shopping_lists WHERE list_type = 'manual' OR id IN (SELECT shopping_list_id FROM kitchen_budget_plans WHERE shopping_list_id IS NOT NULL) ORDER BY created_at DESC");
     res.json(rows);
   } catch (err) {
     console.error(err);
@@ -1358,6 +1101,8 @@ router.put('/shopping-lists/:id', async (req, res) => {
 // DELETE /api/reports/shopping-lists/:id — Delete a list (items deleted cascade)
 router.delete('/shopping-lists/:id', async (req, res) => {
   try {
+    const [[plan]]=await pool.query('SELECT id FROM kitchen_budget_plans WHERE shopping_list_id=? LIMIT 1',[req.params.id]);
+    if(plan)return res.status(409).json({error:'Delete this linked draft from Weekly Shopping → Saved budgets.'});
     await pool.query('DELETE FROM shopping_lists WHERE id = ?', [req.params.id]);
     res.json({ success: true });
   } catch (err) {

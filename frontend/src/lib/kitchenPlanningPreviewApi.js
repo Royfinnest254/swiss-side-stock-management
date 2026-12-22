@@ -43,7 +43,7 @@ function calculate(d,i){
   if(!menu)throw Error('Select a menu.');
   const map=new Map(),missing=new Set(),unreviewed=[];
   meals.forEach((m,mi)=>menu[m].forEach((dishes,day)=>dishes.forEach((dish,index)=>{
-    const covers=i.covers?.[day]?.[mi]??i.guests[day];if(!covers||!dish.trim())return;
+    const covers=Number(i.covers?.[day]?.[mi]??i.guests[day])+Number(i.staff_meals||0);if(!covers||!dish.trim())return;
     const rateKey=m+':'+day+':'+index;
     if(!Object.hasOwn(i.rates||{},rateKey))unreviewed.push({dish,day,meal:m});
     const portions=covers*(i.rates?.[rateKey]??100)/100;if(!portions)return;
@@ -52,12 +52,12 @@ function calculate(d,i){
     for(const line of r.lines){
       const item=d.items.find(x=>x.source_table==='kitchen_items'&&Number(x.id)===Number(line.item));
       if(!item){missing.add(dish);continue;}
-      const qty=line.qty*portions/r.yield;
+      const qty=line.qty*portions/r.yield*(1+Number(i.buffer_percent||0)/100);
       const e=map.get(item.id)||{item,need:0,sources:[]};e.need+=qty;e.sources.push({day,meal:m,dish,qty});map.set(item.id,e);
     }
   })));
   const lines=[...map.values()].map(({item,need,sources})=>{
-    const o=i.overrides?.[item.id]||{},suggested=Math.max(0,need-item.quantity),buy=o.qty??suggested,price=o.price??item.unit_price;
+    const o=i.overrides?.[item.source_table+':'+item.id]||i.overrides?.[item.id]||{},suggested=Math.max(0,need-item.quantity),buy=o.qty??suggested,price=o.price??item.unit_price;
     return {...item,stock:item.quantity,incoming:0,need,suggested,buy:Number(buy),price:Number(price),cost:buy*price,sources};
   });
   for(const e of i.extras||[]){
@@ -65,7 +65,18 @@ function calculate(d,i){
     if(!item||lines.some(l=>l.source_table===e.source_table&&l.id===e.id))continue;
     const price=e.price??item.unit_price;lines.push({...item,stock:item.quantity,incoming:0,need:e.qty,suggested:e.qty,buy:e.qty,price,cost:e.qty*price,sources:[]});
   }
-  return {lines,missing:[...missing],unreviewed,total:lines.reduce((s,l)=>s+l.cost,0),
+  for(const r of i.requests||[]){
+    const item=d.items.find(x=>x.source_table===r.source_table&&Number(x.id)===Number(r.id));
+    if(!item)continue;
+    let line=lines.find(l=>l.source_table===r.source_table&&l.id===Number(r.id));
+    if(!line){line={...item,stock:item.quantity,need:0,suggested:0,buy:0,price:item.unit_price,sources:[]};lines.push(line);}
+    line.buy+=Number(r.qty);line.cost=line.buy*line.price;
+  }
+  for(const line of lines){
+    const o=i.overrides?.[line.source_table+':'+line.id]||{};
+    line.buy=Number(o.qty??line.buy);line.price=Number(o.price??line.price);line.cost=line.buy*line.price;
+  }
+  return {lines,missing:[...missing],unreviewed,menu_cost:lines.filter(l=>l.source_table==='kitchen_items').reduce((s,l)=>s+l.need*l.price,0),total:lines.reduce((s,l)=>s+l.cost,0),
     incomplete:!lines.length||missing.size>0||unreviewed.length>0||lines.some(l=>l.buy>0&&!l.price),
     workspace_version:d.version,fingerprint:'preview',calculated_at:new Date().toISOString()};
 }
@@ -81,13 +92,19 @@ function pdf(lines){
   return new Blob([out],{type:'application/pdf'});
 }
 export const previewApi={
+  async delete(path){
+    const d=read(),match=path.match(/^\/kitchen-planning\/plans\/(\d+)$/);
+    if(!match)throw Error('Preview action unavailable.');
+    d.plans=d.plans.filter(p=>p.id!==Number(match[1]));write(d);return {success:true};
+  },
   async get(path){
     const d=read();
     if(path==='/kitchen-planning/workspace')return {document:d.document,version:d.version};
     if(path==='/kitchen-planning/inventory')return {items:d.items};
     if(path==='/kitchen-planning/plans')return {plans:d.plans};
     if(path==='/kitchen-planning/counts')return {sessions:d.sessions};
-    if(path==='/stock-planning/receipts')return {receipts:d.receipts};
+    if(path==='/kitchen-planning/receipts')return {receipts:d.receipts};
+    if(path==='/needs')return [];
     const spend=path.match(/^\/kitchen-planning\/plans\/(\d+)\/spend$/);
     if(spend){const p=d.plans.find(x=>x.id===Number(spend[1]));return {name:p.name,planned:p.snapshot.total,actual:0,variance:-p.snapshot.total,receipts:[],incomplete:true};}
     const p=path.match(/^\/kitchen-planning\/plans\/(\d+)\/pdf$/);
@@ -111,9 +128,6 @@ export const previewApi={
     if(path==='/kitchen-planning/counts'){
       for(const l of body.lines){const i=d.items.find(x=>x.source_table===l.source_table&&x.id===l.id);if(i)i.quantity=l.actual;}
       d.sessions.unshift({id:Date.now(),counted_on:body.date,reference_label:body.label,lines:body.lines});write(d);return {};
-    }
-    if(path==='/kitchen-planning/receipt-drafts'){
-      const id=Date.now();d.receipts.unshift({id,receipt_title:body.supplier,status:'draft',total:body.lines.reduce((s,l)=>s+l.total,0),currency:'KES'});write(d);return {id};
     }
     if(path.endsWith('/receipts'))return {success:true};
     throw Error('Preview action unavailable.');

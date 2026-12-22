@@ -1,4 +1,4 @@
-export default function InventoryBehaviorFields({ value, onChange, reorderLevel, onReorderLevelChange, disabled = false }) {
+export default function InventoryBehaviorFields({ value, onChange, reorderLevel, onReorderLevelChange, disabled = false, menuDriven = false }) {
   const itemType = value.item_type || 'stocked';
   const automatic = !!value.auto_reorder_enabled;
   return (
@@ -11,15 +11,16 @@ export default function InventoryBehaviorFields({ value, onChange, reorderLevel,
           if (nextType !== 'stocked') onReorderLevelChange(0);
         }}>
           <option value="stocked">Counted stock</option>
-          <option value="tracked">Tracked, do not auto-reorder</option>
+          <option value="tracked">Tracked, no low-stock suggestion</option>
           <option value="purchase_only">Purchase only (no stock balance)</option>
         </select>
-        <p className="mt-1 text-xs text-slate-500">Assets and utilities can be kept out of automatic replenishment.</p>
+        <p className="mt-1 text-xs text-slate-500">Assets and utilities can be kept out of low-stock suggestions.</p>
       </div>
-      {itemType === 'stocked' && !disabled && <>
+      {itemType === 'stocked' && menuDriven && <p className="text-xs text-slate-600">Kitchen purchases are calculated from menus, recipes and guest counts in Weekly Shopping.</p>}
+      {itemType === 'stocked' && !disabled && !menuDriven && <>
         <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
           <input type="checkbox" checked={automatic} onChange={e => onChange({ ...value, item_type: 'stocked', auto_reorder_enabled: e.target.checked })} />
-          Include this item in the generated reorder draft
+          Suggest this item in Weekly Shopping when below minimum
         </label>
         {automatic && <div className="grid grid-cols-2 gap-3">
           <div><label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF]">Minimum stock</label><input type="number" step="0.001" min="0.001" required className="input-field mt-1" value={reorderLevel ?? ''} onChange={e => onReorderLevelChange(e.target.value)} /></div>

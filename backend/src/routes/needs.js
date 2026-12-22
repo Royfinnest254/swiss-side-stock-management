@@ -49,7 +49,7 @@ router.get('/', async (req, res) => {
     sql += ' AND n.department = ?'; 
     params.push(department); 
   }
-  sql += ' ORDER BY FIELD(n.status, "pending", "approved", "ordered", "fulfilled") ASC, n.created_at DESC';
+  sql += ' ORDER BY CASE WHEN n.urgency IN ("Urgent","High") THEN 0 ELSE 1 END, FIELD(n.status, "pending", "approved", "ordered", "fulfilled") ASC, n.created_at DESC';
   try {
     const [rows] = await pool.query(sql, params);
     res.json(rows);
@@ -61,7 +61,7 @@ router.get('/', async (req, res) => {
 
 // POST /api/needs
 router.post('/', async (req, res) => {
-  const { request_type, item, department, quantity, estimated_price, notes, urgency, requestor } = req.body;
+  const { request_type, item, department, quantity, unit, estimated_price, notes, urgency, requestor } = req.body;
   
   const cleanItem = (item || '').trim().slice(0, 100);
   const cleanDept = (department || 'General').trim().slice(0, 100);
@@ -76,9 +76,9 @@ router.post('/', async (req, res) => {
 
   try {
     await pool.query(
-      `INSERT INTO needs (request_type, item, department, quantity, estimated_price, currency, notes, urgency, requestor, requestor_user_id, status, is_active, created_at)
-       VALUES (?, ?, ?, ?, ?, 'KSH', ?, ?, ?, ?, 'pending', 1, NOW())`,
-      [cleanType, cleanItem, cleanDept, quantity || null, estimated_price || null, cleanNotes || null, cleanUrgency, cleanRequestor, req.user.id]
+      `INSERT INTO needs (request_type, item, department, quantity, unit, estimated_price, currency, notes, urgency, requestor, requestor_user_id, status, is_active, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'KSH', ?, ?, ?, ?, 'pending', 1, NOW())`,
+      [cleanType, cleanItem, cleanDept, quantity || null, String(unit||'pcs').trim().slice(0,50), estimated_price || null, cleanNotes || null, cleanUrgency, cleanRequestor, req.user.id]
     );
     res.status(201).json({ success: true });
   } catch (err) {
@@ -188,6 +188,15 @@ router.put('/:id', async (req, res) => {
 
     let sql = 'UPDATE needs SET status = COALESCE(?, status)';
     const params = [status];
+
+    if(typeof req.body.item==='string'){
+      if(!req.body.item.trim())return res.status(400).json({error:'Item name is required.'});
+      sql+=', request_type=?, item=?, department=?, quantity=?, unit=?, estimated_price=?, urgency=?, notes=?';
+      params.push(String(req.body.request_type||'Purchase').slice(0,50),req.body.item.trim().slice(0,100),
+        String(req.body.department||'General').slice(0,100),req.body.quantity||null,
+        String(req.body.unit||'pcs').trim().slice(0,50),req.body.estimated_price||null,
+        String(req.body.urgency||'Medium').slice(0,20),String(req.body.notes||'').trim().slice(0,1000)||null);
+    }
 
     if (status === 'fulfilled' || status === 'resolved') {
       sql += ', resolved_by = ?, resolved_at = ?, resolution_notes = ?, technician_name = ?';

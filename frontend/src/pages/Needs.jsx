@@ -9,7 +9,7 @@ import { ClipboardList, Plus, Search, Loader2, CheckCircle2, Clock, AlertCircle,
 export default function Needs() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState('requisitions'); // requisitions, manual shopping, or generated reorder draft
+  const [activeTab, setActiveTab] = useState('requisitions');
 
   // Requisitions (Existing operational needs) states
   const [needs, setNeeds] = useState([]);
@@ -29,12 +29,6 @@ export default function Needs() {
   const [addToListModal, setAddToListModal] = useState({ open: false, need: null, listId: '', newListName: '', isCreatingNew: false });
   const [adminNotes, setAdminNotes] = useState('');
 
-  // Requisitions Inline Shopping List States
-  const [shopItems, setShopItems] = useState([]);
-  const [shopTitle, setShopTitle] = useState('Requisition Shopping List');
-  const [shopCurrency, setShopCurrency] = useState('KES');
-  const [shopForm, setShopForm] = useState({ name: '', quantity: 1, unit: 'pcs', price: 0 });
-
   // Requisition Form
   const [needForm, setNeedForm] = useState({ 
     request_type: 'Purchase', 
@@ -50,23 +44,6 @@ export default function Needs() {
   // Shopping Lists State
   const [lists, setLists] = useState([]);
   const [listsLoading, setListsLoading] = useState(false);
-  const [reorderLoading, setReorderLoading] = useState(false);
-  const [reorderRefreshing, setReorderRefreshing] = useState(false);
-  const [reorderCandidates, setReorderCandidates] = useState([]);
-  const [reorderDrafts, setReorderDrafts] = useState([]);
-  const [reorderList, setReorderList] = useState(null);
-  const [reorderDraftOpen, setReorderDraftOpen] = useState(false);
-  const [reorderDraftName, setReorderDraftName] = useState('');
-  const [reorderLibrarySearch, setReorderLibrarySearch] = useState('');
-  const [reorderSearch, setReorderSearch] = useState('');
-  const [showExcludedReorderLines, setShowExcludedReorderLines] = useState(false);
-  const [inventoryPickerOpen, setInventoryPickerOpen] = useState(false);
-  const [inventoryPickerSearch, setInventoryPickerSearch] = useState('');
-  const [inventoryPickerResults, setInventoryPickerResults] = useState([]);
-  const [inventoryPickerSelection, setInventoryPickerSelection] = useState(new Set());
-  const [inventoryPickerLoading, setInventoryPickerLoading] = useState(false);
-  const [reorderDepartment, setReorderDepartment] = useState('all');
-  const [reorderAddForm, setReorderAddForm] = useState({ name: '', department: 'General', quantity: 1, unit: 'pcs', price_per_unit: 0, notes: '' });
   const [selectedList, setSelectedList] = useState(null);
   const [listItems, setListItems] = useState([]);
   const [itemsLoading, setItemsLoading] = useState(false);
@@ -89,30 +66,13 @@ export default function Needs() {
   const [editItemModal, setEditItemModal] = useState({ open: false, data: null });
   const [editItemForm, setEditItemForm] = useState({ name: '', department: 'General', quantity: 1, unit: 'pcs', price_per_unit: 0, notes: '' });
 
-  const reorderDepartments = [...new Set([...(reorderList?.items || []).map(item => item.department), ...reorderCandidates.map(item => item.department)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const visibleReorderItems = (reorderList?.items || []).filter(item => {
-    if (!showExcludedReorderLines && Number(item.is_included) === 0) return false;
-    if (reorderDepartment !== 'all' && item.department !== reorderDepartment) return false;
-    const term = reorderSearch.trim().toLocaleLowerCase();
-    return !term || [item.name, item.department, item.unit, item.notes].some(value => String(value || '').toLocaleLowerCase().includes(term));
-  });
-  const visibleReorderDrafts = reorderDrafts.filter(draft => {
-    const term = reorderLibrarySearch.trim().toLocaleLowerCase();
-    return !term || String(draft.name || '').toLocaleLowerCase().includes(term);
-  });
-
-  useEffect(() => {
-    fetchData();
-    fetchLists();
-  }, []);
-
   // Fetch Requisitions
   const fetchData = async () => {
     setLoading(true);
     try {
       const data = await api.get('/needs');
       setNeeds(data.results || data);
-    } catch (err) {
+    } catch {
       toast.error('Failed to sync requisitions');
     } finally {
       setLoading(false);
@@ -125,141 +85,11 @@ export default function Needs() {
     try {
       const data = await api.get('/reports/shopping-lists');
       setLists(Array.isArray(data) ? data : data.results || []);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load shopping lists');
     } finally {
       setListsLoading(false);
     }
-  };
-
-  const fetchReorderDraft = async () => {
-    setReorderLoading(true);
-    try {
-      const data = await api.get('/reports/reorder-drafts');
-      setReorderDrafts(data.results || []);
-      setReorderDraftOpen(false);
-      setReorderList(null);
-      setSelectedList(null);
-    } catch (err) { toast.error('Failed to load saved reorder drafts'); }
-    finally { setReorderLoading(false); }
-  };
-
-  const openReorderDraft = async (draft) => {
-    setReorderLoading(true);
-    try {
-      const data = await api.get(`/reports/reorder-drafts/${draft.id}`);
-      setReorderList(data.list || null);
-      setSelectedList(data.list || null);
-      setReorderCandidates(data.candidates || []);
-      setReorderDraftOpen(true);
-      setReorderDepartment('all');
-      setReorderSearch('');
-      setShowExcludedReorderLines(false);
-    } catch (err) { toast.error(err.response?.data?.error || 'Could not open this reorder draft'); }
-    finally { setReorderLoading(false); }
-  };
-
-  useEffect(() => {
-    const draftId = Number(location.state?.openReorderDraftId);
-    if (!draftId) return;
-    setActiveTab('reorder-draft');
-    (async () => {
-      await fetchReorderDraft();
-      await openReorderDraft({ id: draftId });
-      navigate(location.pathname, { replace: true, state: null });
-    })();
-  }, [location.state, location.pathname, navigate]);
-
-  const createReorderDraft = async (e) => {
-    e.preventDefault();
-    const name = reorderDraftName.trim();
-    if (!name) return toast.error('Give this draft a name first.');
-    setSubmitting(true);
-    try {
-      const draft = await api.post('/reports/reorder-drafts', { name });
-      setReorderDraftName('');
-      await fetchReorderDraft();
-      await openReorderDraft(draft);
-      toast.success('Reorder draft created');
-    } catch (err) { toast.error(err.response?.data?.error || 'Could not create reorder draft'); }
-    finally { setSubmitting(false); }
-  };
-
-  const saveReorderDraftName = async () => {
-    if (!reorderList?.id || !String(reorderList.name || '').trim()) return toast.error('Draft name is required.');
-    try {
-      const name = reorderList.name.trim();
-      await api.put(`/reports/shopping-lists/${reorderList.id}`, { name });
-      setReorderList(prev => ({ ...prev, name }));
-      setReorderDrafts(prev => prev.map(draft => draft.id === reorderList.id ? { ...draft, name } : draft));
-      toast.success('Draft name saved');
-    } catch (err) { toast.error(err.response?.data?.error || 'Could not save the draft name'); }
-  };
-
-  const refreshReorderDraft = async () => {
-    if (!reorderList?.id) return toast.error('Open a saved draft before refreshing inventory.');
-    setReorderRefreshing(true);
-    try {
-      const data = await api.post(`/reports/reorder-drafts/${reorderList.id}/refresh`, {});
-      setReorderList(data.list || null);
-      setSelectedList(data.list || null);
-      setReorderCandidates(data.candidates || []);
-      await fetchReorderDraft();
-      setReorderDraftOpen(true);
-      setReorderList(data.list || null);
-      setSelectedList(data.list || null);
-      toast.success(`${data.added || 0} new low-stock suggestion${data.added === 1 ? '' : 's'} added; your manual edits and exclusions are kept.`);
-    } catch (err) { toast.error(err.response?.data?.error || 'Could not synchronize reorder draft'); }
-    finally { setReorderRefreshing(false); }
-  };
-
-  const addReorderLine = async (e) => {
-    e.preventDefault();
-    try {
-      if (!reorderList?.id) return toast.error('Open a saved draft before adding an item.');
-      await api.post(`/reports/shopping-lists/${reorderList.id}/items`, { ...reorderAddForm, suggested_quantity: reorderAddForm.quantity });
-      setReorderAddForm({ name: '', department: 'General', quantity: 1, unit: 'pcs', price_per_unit: 0, notes: '' });
-      const refreshed = await api.get(`/reports/reorder-drafts/${reorderList.id}`);
-      setReorderList(refreshed.list || null);
-      toast.success('Item added to reorder draft');
-    } catch (err) { toast.error(err.response?.data?.error || 'Could not add item to reorder draft'); }
-  };
-
-  const searchInventoryPicker = async (query) => {
-    const term = query ?? inventoryPickerSearch;
-    setInventoryPickerSearch(term);
-    setInventoryPickerLoading(true);
-    try {
-      const params = new URLSearchParams({ search: term });
-      const data = await api.get(`/reports/reorder-drafts/inventory-picker?${params}`);
-      setInventoryPickerResults(data.results || []);
-    } catch (err) { toast.error(err.response?.data?.error || 'Could not search inventory'); }
-    finally { setInventoryPickerLoading(false); }
-  };
-
-  const addSelectedInventoryItems = async () => {
-    if (!reorderList?.id || !inventoryPickerSelection.size) return;
-    setSubmitting(true);
-    try {
-      const selected = inventoryPickerResults.filter(item => inventoryPickerSelection.has(`${item.source_table}:${item.id}`));
-      for (const item of selected) {
-        await api.post(`/reports/shopping-lists/${reorderList.id}/items`, {
-          source_table: item.source_table,
-          inventory_item_id: item.id,
-          suggested_quantity: 1,
-          price_per_unit: item.unit_price ?? 0,
-          notes: item.reorder_level > 0 && Number(item.quantity) < Number(item.reorder_level)
-            ? `Below minimum (${item.reorder_level} ${item.unit || ''}); manually added to this draft.`
-            : 'Manually selected from inventory.'
-        });
-      }
-      const refreshed = await api.get(`/reports/reorder-drafts/${reorderList.id}`);
-      setReorderList(refreshed.list || null);
-      setInventoryPickerSelection(new Set());
-      setInventoryPickerOpen(false);
-      toast.success(`${selected.length} inventory item${selected.length === 1 ? '' : 's'} added to draft`);
-    } catch (err) { toast.error(err.response?.data?.error || 'Could not add selected inventory items'); }
-    finally { setSubmitting(false); }
   };
 
   // Open Details of a Single Shopping List
@@ -269,14 +99,28 @@ export default function Needs() {
     try {
       const data = await api.get(`/reports/shopping-lists/${list.id}`);
       setListItems(data.items || []);
-      if (data.list_type === 'reorder') setReorderList(data);
       setSelectedList(data);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load list details');
     } finally {
       setItemsLoading(false);
     }
   };
+
+  useEffect(() => {
+    Promise.resolve().then(()=>{
+      fetchData();fetchLists();
+      const params=new URLSearchParams(location.search);
+      if(params.get('new')==='request'){
+        setActiveTab('requisitions');setNeedModal({open:true,mode:'add',data:null});
+        navigate('/needs',{replace:true});
+      }
+      const id=Number(params.get('list'));
+      if(Number.isSafeInteger(id)&&id>0){
+        setActiveTab('shopping-lists');selectList({id});navigate('/needs',{replace:true});
+      }
+    });
+  },[location.search, navigate]);
 
   // Create or Rename List
   const handleSaveList = async (e) => {
@@ -300,7 +144,7 @@ export default function Needs() {
           setSelectedList(prev => ({ ...prev, name: listForm.name }));
         }
       }
-    } catch (err) {
+    } catch {
       toast.error('Failed to save list');
     } finally {
       setSubmitting(false);
@@ -315,7 +159,7 @@ export default function Needs() {
       toast.success(`List status updated to ${status}`);
       setSelectedList(prev => ({ ...prev, status }));
       setLists(prev => prev.map(l => l.id === selectedList.id ? { ...l, status } : l));
-    } catch (err) {
+    } catch {
       toast.error('Failed to update status');
     }
   };
@@ -337,7 +181,7 @@ export default function Needs() {
       toast.success('Item added to procurement list');
       setItemForm({ name: '', department: 'General', quantity: 1, unit: 'pcs', price_per_unit: 0, notes: '' });
       selectList(selectedList); // Refresh detail
-    } catch (err) {
+    } catch {
       toast.error('Failed to add item');
     } finally {
       setSubmitting(false);
@@ -357,7 +201,7 @@ export default function Needs() {
       }
       setDeleteListModal({ open: false, data: null });
       fetchLists();
-    } catch (err) {
+    } catch {
       toast.error('Failed to delete list');
     } finally {
       setSubmitting(false);
@@ -387,80 +231,6 @@ export default function Needs() {
     }
   };
 
-  const handleDownloadReorderPDF = async () => {
-    if (!reorderList?.items?.some(item => Number(item.is_included) !== 0 && !item.purchased)) return;
-    const toastId = toast.loading('Preparing reorder draft PDF...');
-    try {
-      const response = await api.get(`/reports/reorder-drafts/${reorderList.id}/pdf`, { responseType: 'blob' });
-      const blob = response instanceof Blob ? response : new Blob([response.data || response], { type: 'application/pdf' });
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      const safeName = String(reorderList.name || 'Draft').replace(/[^a-z0-9-_]+/gi, '_');
-      link.download = `Swiss_Side_Reorder_${safeName}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-      toast.success('Reorder draft PDF downloaded.', { id: toastId });
-    } catch (err) {
-      console.error(err);
-      toast.error(err.error || 'Could not download the reorder draft PDF.', { id: toastId });
-    }
-  };
-
-  const handleShareReorderWhatsApp = () => {
-    const items = (reorderList?.items || []).filter(item => Number(item.is_included) !== 0 && !item.purchased);
-    if (!items.length) return toast.error('There are no unpurchased items to share.');
-
-    const grouped = items.reduce((groups, item) => {
-      const department = item.department || 'General';
-      groups[department] ||= [];
-      groups[department].push(item);
-      return groups;
-    }, {});
-    const lines = [
-      'SWISS SIDE — REORDER SHOPPING LIST',
-      reorderList.name,
-      `Prepared ${new Date().toLocaleDateString()}`,
-      '',
-      ...Object.keys(grouped).sort((a, b) => a.localeCompare(b)).flatMap(department => [
-        department.toUpperCase(),
-        ...grouped[department].map(item => {
-          const quantity = Number(item.suggested_quantity);
-          const formattedQuantity = Number.isFinite(quantity) ? quantity.toLocaleString(undefined, { maximumFractionDigits: 3 }) : item.suggested_quantity;
-          return `• ${item.name} — ${formattedQuantity}${item.unit ? ` ${item.unit}` : ''}`;
-        }),
-        '',
-      ]),
-    ];
-    window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n').trim())}`, '_blank', 'noopener,noreferrer');
-  };
-
-  const setReorderLineIncluded = async (item, included) => {
-    try {
-      await api.put(`/reports/shopping-lists/${reorderList.id}/items/${item.id}`, { is_included: included });
-      setReorderList(prev => ({ ...prev, items: prev.items.map(line => line.id === item.id ? { ...line, is_included: included ? 1 : 0 } : line) }));
-      toast.success(included ? 'Line included in draft' : 'Line removed from this draft');
-    } catch (err) { toast.error(err.response?.data?.error || 'Could not update draft selection'); }
-  };
-
-  const setAllVisibleReorderIncluded = async (included) => {
-    const lines = visibleReorderItems.filter(item => !item.purchased && (Number(item.is_included) !== 0) !== included);
-    if (!lines.length) return;
-    try {
-      await Promise.all(lines.map(item => api.put(`/reports/shopping-lists/${reorderList.id}/items/${item.id}`, { is_included: included })));
-      setReorderList(prev => ({ ...prev, items: prev.items.map(item => lines.some(line => line.id === item.id) ? { ...item, is_included: included ? 1 : 0 } : item) }));
-      toast.success(`${lines.length} draft line${lines.length === 1 ? '' : 's'} ${included ? 'included' : 'removed'}`);
-    } catch (err) { toast.error(err.response?.data?.error || 'Could not update the selected draft lines'); }
-  };
-
-  const openInventoryPicker = () => {
-    setInventoryPickerSelection(new Set());
-    setInventoryPickerOpen(true);
-    searchInventoryPicker('');
-  };
-
   // Delete Item from Single List
   const handleDeleteItem = async () => {
     if (!deleteItemModal.data) return;
@@ -470,7 +240,7 @@ export default function Needs() {
       toast.success('Item removed from list');
       setDeleteItemModal({ open: false, data: null });
       selectList(selectedList);
-    } catch (err) {
+    } catch {
       toast.error('Failed to remove item');
     } finally {
       setSubmitting(false);
@@ -567,7 +337,7 @@ export default function Needs() {
       }
       setNeedModal({ open: false, mode: 'add', data: null });
       fetchData();
-    } catch (err) { 
+    } catch {
       toast.error('Saving request failed'); 
     } finally { 
       setSubmitting(false); 
@@ -594,7 +364,7 @@ export default function Needs() {
       ));
       setStatusModal({ open: false, action: '', data: null });
       setAdminNotes('');
-    } catch (err) { 
+    } catch {
       toast.error('Failed to update status'); 
     } finally { 
       setSubmitting(false); 
@@ -674,74 +444,6 @@ export default function Needs() {
     }
   };
 
-  // Draft print window export
-  const handleExportPDF = () => {
-    if (shopItems.length === 0) {
-      toast.error('Please add at least one item to the shopping list first.');
-      return;
-    }
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) {
-      toast.error('Popup blocked! Please allow popups for this site.');
-      return;
-    }
-    const totalCost = shopItems.reduce((acc, item) => acc + (item.quantity * item.price), 0);
-    const htmlContent = `
-      <html>
-        <head>
-          <title>${shopTitle}</title>
-          <style>
-            @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800;900&display=swap');
-            body { font-family: 'Outfit', sans-serif; color: #1A1A1A; margin: 0; padding: 40px; }
-            .header-container { display: flex; justify-content: space-between; border-bottom: 2px solid #F3F4F6; padding-bottom: 20px; }
-            .camp-details { text-align: right; font-size: 11px; color: #4B5563; }
-            table { width: 100%; border-collapse: collapse; margin-top: 30px; }
-            th { background: #F9FAFB; font-size: 10px; font-weight: 900; text-transform: uppercase; padding: 14px; border-bottom: 1px solid #E5E7EB; text-align: left; }
-            td { padding: 14px; font-size: 12px; border-bottom: 1px solid #F3F4F6; }
-            .right { text-align: right; }
-            .totals { display: flex; justify-content: flex-end; margin-top: 30px; }
-            .totals-card { width: 300px; background: #FDF5F3; border-radius: 12px; padding: 20px; border: 1px solid rgba(160, 96, 78, 0.1); }
-            .totals-row { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 8px; }
-            .totals-row.grand { border-top: 1px solid rgba(160, 96, 78, 0.2); padding-top: 8px; font-weight: 900; color: #A0604E; font-size: 14px; }
-          </style>
-        </head>
-        <body>
-          <div class="header-container">
-            <img src="/logo.png" style="height:44px;object-fit:contain;" />
-            <div class="camp-details">
-              <strong>SWISS SIDE ITEN</strong><br/>
-              Premier Endurance Camp • 2,400m altitude
-            </div>
-          </div>
-          <h2>${shopTitle}</h2>
-          <p style="font-size:11px;color:#9CA3AF;">Created: ${new Date().toLocaleDateString()}</p>
-          <table>
-            <thead>
-              <tr><th>Item</th><th class="right">Qty</th><th>Unit</th><th class="right">Unit Price</th><th class="right">Total</th></tr>
-            </thead>
-            <tbody>
-              ${shopItems.map(i => `
-                <tr>
-                  <td>${i.name}</td><td class="right">${i.quantity}</td><td>${i.unit}</td>
-                  <td class="right">${shopCurrency} ${i.price.toLocaleString()}</td>
-                  <td class="right">${shopCurrency} ${(i.quantity * i.price).toLocaleString()}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-          <div class="totals">
-            <div class="totals-card">
-              <div class="totals-row"><span>Subtotal</span><span>${shopCurrency} ${totalCost.toLocaleString()}</span></div>
-              <div class="totals-row grand"><span>EST. TOTAL</span><span>${shopCurrency} ${totalCost.toLocaleString()}</span></div>
-            </div>
-          </div>
-          <script>window.onload = function() { window.print(); setTimeout(window.close, 500); };</script>
-        </body>
-      </html>`;
-    printWindow.document.write(htmlContent);
-    printWindow.document.close();
-  };
-
   const filteredNeeds = needs.filter(n => {
     const matchesSearch = (n.item || '').toLowerCase().includes(search.toLowerCase()) || (n.notes || '').toLowerCase().includes(search.toLowerCase());
     const matchesStatus = filterStatus === 'all' || n.status === filterStatus;
@@ -750,7 +452,6 @@ export default function Needs() {
     return matchesSearch && matchesStatus && matchesDept && matchesType;
   });
 
-  const totalItems = listItems.length;
   const getListItemQuantity = (item) => parseFloat(item.suggested_quantity ?? item.quantity ?? 0) || 0;
   const getListItemTotal = (item) => {
     const savedTotal = Number(item.total_cost);
@@ -804,12 +505,7 @@ export default function Needs() {
                 <Plus size={18} /> CREATE NEW LIST
               </button>
             )
-          ) : (
-            <button onClick={refreshReorderDraft} disabled={reorderRefreshing} className="btn-primary h-12 px-6 shadow-premium disabled:opacity-60">
-              {reorderRefreshing ? <Loader2 size={16} className="animate-spin" /> : <ShoppingCart size={16} />}
-              {reorderRefreshing ? 'SYNCING…' : 'SYNC LOW STOCK'}
-            </button>
-          )}
+          ) : null}
         </div>
       </div>
 
@@ -829,7 +525,6 @@ export default function Needs() {
         <button
           onClick={() => {
             setActiveTab('shopping-lists');
-            if (selectedList?.list_type === 'reorder') setSelectedList(null);
             fetchLists();
           }}
           className={`pb-4 text-xs font-black uppercase tracking-[0.2em] transition-all relative ${
@@ -841,16 +536,7 @@ export default function Needs() {
             <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#A0604E] animate-in slide-in-from-left duration-250" />
           )}
         </button>
-        <button
-          onClick={() => {
-            setActiveTab('reorder-draft');
-            fetchReorderDraft();
-          }}
-          className={`pb-4 text-xs font-black uppercase tracking-[0.2em] transition-all relative ${activeTab === 'reorder-draft' ? 'text-[#A0604E]' : 'text-slate-400 hover:text-slate-600'}`}
-        >
-          Reorder Draft
-          {activeTab === 'reorder-draft' && <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#A0604E] animate-in slide-in-from-left duration-250" />}
-        </button>
+
       </div>
 
       {/* ======================= TAB 1: REQUISITIONS ======================= */}
@@ -1021,121 +707,6 @@ export default function Needs() {
               </table>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* ======================= GENERATED LOW-STOCK REORDER DRAFT ======================= */}
-      {activeTab === 'reorder-draft' && (
-        <div className="space-y-8 animate-in fade-in duration-300 print-area">
-          {!reorderDraftOpen ? (
-            <div className="space-y-6">
-              <form onSubmit={createReorderDraft} className="system-card flex flex-col gap-4 p-5 sm:flex-row sm:items-end sm:justify-between">
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-lg font-black text-[#1A1A1A]">Saved reorder drafts</h2>
-                  <p className="mt-1 text-sm text-slate-600">Each draft is saved separately. Refreshing one draft won’t replace another.</p>
-                  <label className="mt-4 block text-xs font-bold text-slate-500" htmlFor="new-reorder-draft-name">New draft name</label>
-                  <input id="new-reorder-draft-name" className="input-field mt-1" maxLength={255} required placeholder="e.g. Kitchen weekly order" value={reorderDraftName} onChange={event => setReorderDraftName(event.target.value)} />
-                </div>
-                <button type="submit" disabled={submitting} className="btn-primary h-11 shrink-0"><Plus size={16} /> Create draft</button>
-              </form>
-              <div className="flex items-center gap-3 rounded-2xl border border-[#F3F4F6] bg-white px-4 shadow-sm">
-                <Search className="shrink-0 text-slate-400" size={18} />
-                <input className="h-12 w-full border-0 bg-transparent text-sm focus:ring-0" aria-label="Search saved reorder drafts" placeholder="Search draft names" value={reorderLibrarySearch} onChange={event => setReorderLibrarySearch(event.target.value)} />
-              </div>
-              {reorderLoading ? <div className="py-16 flex justify-center"><Loader2 className="animate-spin text-[#A0604E]" size={30} /></div> : (
-                <div className="system-card divide-y divide-slate-100 p-0">
-                  {visibleReorderDrafts.map(draft => (
-                    <button key={draft.id} type="button" onClick={() => openReorderDraft(draft)} className="flex w-full flex-col gap-3 p-5 text-left transition-colors hover:bg-slate-50 sm:flex-row sm:items-center sm:justify-between">
-                      <span className="min-w-0"><span className="block truncate font-bold text-[#1A1A1A]">{draft.name}</span><span className="mt-1 block text-xs text-slate-500">{Number(draft.line_count || 0)} lines · Updated {draft.last_synced_at ? new Date(draft.last_synced_at).toLocaleString() : new Date(draft.created_at).toLocaleDateString()}</span></span>
-                      <span className="flex items-center justify-between gap-4 sm:justify-end"><span className="text-sm font-bold tabular-nums text-slate-700">KES {Number(draft.estimated_total || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span><span className="rounded-full bg-amber-50 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-amber-700">{draft.status}</span><ArrowRight size={16} className="text-slate-400" /></span>
-                    </button>
-                  ))}
-                  {visibleReorderDrafts.length === 0 && <p className="p-8 text-center text-sm text-slate-500">{reorderDrafts.length ? 'No draft names match your search.' : 'No saved reorder drafts yet. Create one above to get started.'}</p>}
-                </div>
-              )}
-            </div>
-          ) : (
-          <>
-          <div className="grid min-w-0 grid-cols-1 gap-6 rounded-[28px] border border-[#E8DED9] bg-[#FFFCFA] p-5 sm:p-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-center lg:p-8">
-            <div className="min-w-0">
-              <span className="text-[10px] font-black uppercase tracking-[0.25em] text-[#A0604E]">Separate from manual shopping lists</span>
-              <div className="mt-3 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[auto_minmax(8rem,1fr)_auto] sm:items-center">
-                <button type="button" onClick={() => fetchReorderDraft()} className="inline-flex h-11 items-center gap-1 justify-self-start whitespace-nowrap text-xs font-bold text-[#A0604E]"><ArrowLeft size={15} /> All drafts</button>
-                <input aria-label="Draft name" placeholder="Name this draft" className="input-field min-w-0 font-bold" maxLength={255} value={reorderList?.name || ''} onChange={event => setReorderList(prev => ({ ...prev, name: event.target.value }))} />
-                <button type="button" onClick={saveReorderDraftName} className="btn-secondary inline-flex h-11 items-center justify-center whitespace-nowrap px-5">Save name</button>
-              </div>
-              <p className="mt-2 max-w-2xl text-sm text-slate-600">Review system suggestions, add registered items from any department, or add a one-time custom line. Refresh affects only this draft and preserves your edits and exclusions.</p>
-              {reorderList?.last_synced_at && <p className="mt-2 text-xs text-slate-400">Last synced {new Date(reorderList.last_synced_at).toLocaleString()}</p>}
-            </div>
-            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
-              <button type="button" onClick={openInventoryPicker} className="btn-secondary inline-flex h-12 min-w-0 w-full items-center justify-center gap-2 whitespace-normal px-3 text-center leading-tight"><Package size={15} className="shrink-0" /> <span>Add inventory</span></button>
-              <button type="button" onClick={handleShareReorderWhatsApp} disabled={!reorderList?.items?.some(item => Number(item.is_included) !== 0 && !item.purchased)} className="inline-flex h-12 min-w-0 w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-3 text-center text-[10px] font-black uppercase leading-tight tracking-widest text-white transition-all hover:bg-[#1DB954] disabled:cursor-not-allowed disabled:opacity-50">
-                <Share2 size={15} /> Share to WhatsApp
-              </button>
-              <button type="button" onClick={handleDownloadReorderPDF} disabled={!reorderList?.items?.some(item => Number(item.is_included) !== 0 && !item.purchased)} className="inline-flex h-12 min-w-0 w-full items-center justify-center gap-2 rounded-xl border border-[#E5E7EB] bg-white px-3 text-center text-[10px] font-black uppercase leading-tight tracking-widest text-[#1A1A1A] transition-all hover:bg-[#F9FAFB] disabled:cursor-not-allowed disabled:opacity-50">
-                <FileText size={15} /> Download PDF
-              </button>
-              <button type="button" onClick={refreshReorderDraft} disabled={reorderRefreshing} className="btn-primary inline-flex h-12 min-w-0 w-full items-center justify-center gap-2 px-3 text-center leading-tight shadow-premium disabled:opacity-60">
-                {reorderRefreshing ? <Loader2 size={16} className="animate-spin" /> : <ShoppingCart size={16} />}
-                {reorderRefreshing ? 'SYNCING…' : 'SYNC INVENTORY'}
-              </button>
-            </div>
-          </div>
-          {reorderLoading ? <div className="py-16 flex justify-center"><Loader2 className="animate-spin text-[#A0604E]" size={30} /></div> : (
-            <>
-              {reorderCandidates.length === 0 && <div className="system-card p-6 text-sm text-slate-600">No eligible items are currently below their reorder minimum. Items must be marked as stocked and have automatic reorder enabled with a minimum and target.</div>}
-              <div className="system-card p-0 overflow-hidden shadow-sm">
-                 <div className="space-y-4 border-b border-gray-100 p-5">
-                   <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-                     <h3 className="text-sm font-black uppercase tracking-widest">Review draft items</h3>
-                     <div className="flex flex-wrap items-center gap-2">
-                       <label className="sr-only" htmlFor="reorder-department-filter">Filter reorder draft by department</label>
-                       <select id="reorder-department-filter" value={reorderDepartment} onChange={event => setReorderDepartment(event.target.value)} className="input-field h-10 min-w-[160px] py-1 text-xs">
-                         <option value="all">All departments</option>
-                         {reorderDepartments.map(department => <option key={department} value={department}>{department}</option>)}
-                       </select>
-                       <button type="button" onClick={() => setAllVisibleReorderIncluded(true)} className="btn-secondary h-10 px-3 text-xs">Include visible</button>
-                       <button type="button" onClick={() => setAllVisibleReorderIncluded(false)} className="btn-secondary h-10 px-3 text-xs">Remove visible</button>
-                       <label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><input type="checkbox" checked={showExcludedReorderLines} onChange={event => setShowExcludedReorderLines(event.target.checked)} /> Show removed</label>
-                     </div>
-                   </div>
-                   <div className="flex items-center gap-3 rounded-xl border border-slate-200 px-3">
-                     <Search className="shrink-0 text-slate-400" size={17} />
-                     <input className="h-10 w-full border-0 bg-transparent text-sm focus:ring-0" aria-label="Search items in this draft" placeholder="Search this draft by item, department, unit, or note" value={reorderSearch} onChange={event => setReorderSearch(event.target.value)} />
-                     <span className="shrink-0 text-xs font-bold text-slate-500">{visibleReorderItems.length} lines</span>
-                   </div>
-                 </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[980px] text-left"><thead><tr><th className="px-5 py-3">Item</th><th className="px-5 py-3">Department</th><th className="px-5 py-3">Quantity</th><th className="px-5 py-3">Unit</th><th className="px-5 py-3">Reason / Notes</th><th className="px-5 py-3 text-right">Actions</th></tr></thead>
-                    <tbody className="divide-y divide-gray-100">
-                       {visibleReorderItems.map(item => <tr key={item.id} className={Number(item.is_included) === 0 ? 'opacity-55' : ''}>
-                         <td className="px-5 py-4 font-bold"><label className="flex items-center gap-3"><input aria-label={`${Number(item.is_included) === 0 ? 'Include' : 'Remove'} ${item.name}`} type="checkbox" checked={Number(item.is_included) !== 0} disabled={!!item.purchased} onChange={event => setReorderLineIncluded(item, event.target.checked)} /><span>{item.name}{item.is_manual ? <span className="ml-2 text-[9px] text-slate-400 uppercase">Manual</span> : null}</span></label></td>
-                        <td className="px-5 py-4 text-xs uppercase text-slate-500">{item.department}</td>
-                        <td className="px-5 py-4">{item.suggested_quantity}</td><td className="px-5 py-4">{item.unit}</td>
-                        <td className="px-5 py-4 text-xs text-slate-500">{item.notes || 'Added manually'}</td>
-                        <td className="px-5 py-4"><div className="flex flex-wrap justify-end gap-2">
-                           {!item.purchased && <><button type="button" onClick={() => triggerEditItem(item)} title="Edit line" aria-label={`Edit ${item.name}`} className="h-10 min-w-10 rounded-lg bg-amber-50 px-3 text-amber-700 flex items-center justify-center"><Edit size={14} /><span className="ml-1 text-xs font-semibold">Edit</span></button><button type="button" onClick={() => setReorderLineIncluded(item, false)} title="Remove from draft" aria-label={`Remove ${item.name} from draft`} className="h-10 min-w-10 rounded-lg bg-red-50 px-3 text-red-600 flex items-center justify-center"><Trash2 size={14} /><span className="ml-1 text-xs font-semibold">Remove</span></button>{Number(item.is_included) !== 0 && <button onClick={() => setPurchaseModal({ open: true, listId: reorderList.id, item })} title="Record purchase and restock" className="h-10 px-3 rounded-lg bg-green-50 text-green-700 text-xs font-black uppercase">Received</button>}</>}
-                          {item.purchased && <span className="text-[9px] font-black uppercase text-green-700">Restocked</span>}
-                        </div></td>
-                      </tr>)}
-                      {visibleReorderItems.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-sm text-slate-400">{reorderSearch ? 'No draft lines match your search.' : reorderDepartment !== 'all' ? `No items in ${reorderDepartment}.` : 'Refresh low-stock suggestions or add an item from inventory.'}</td></tr>}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-              <form onSubmit={addReorderLine} className="system-card p-6 grid gap-3 md:grid-cols-2 xl:grid-cols-6 items-end">
-                <div className="md:col-span-2"><label className="text-xs font-bold text-slate-500">Custom one-time item</label><input className="input-field mt-1" required placeholder="Item or cash note" value={reorderAddForm.name} onChange={e => setReorderAddForm({ ...reorderAddForm, name: e.target.value })} /></div>
-                <div><label className="text-xs font-bold text-slate-500">Department</label><input className="input-field mt-1" value={reorderAddForm.department} onChange={e => setReorderAddForm({ ...reorderAddForm, department: e.target.value })} /></div>
-                <div><label className="text-xs font-bold text-slate-500">Quantity</label><input type="number" step="0.001" min="0.001" className="input-field mt-1" value={reorderAddForm.quantity} onChange={e => setReorderAddForm({ ...reorderAddForm, quantity: e.target.value })} /></div>
-                <div><label className="text-xs font-bold text-slate-500">Unit</label><input className="input-field mt-1" value={reorderAddForm.unit} onChange={e => setReorderAddForm({ ...reorderAddForm, unit: e.target.value })} /></div>
-                <div><label className="text-xs font-bold text-slate-500">Estimated unit price</label><input type="number" step="0.01" min="0" className="input-field mt-1" value={reorderAddForm.price_per_unit} onChange={e => setReorderAddForm({ ...reorderAddForm, price_per_unit: e.target.value })} /></div>
-                <div className="md:col-span-2 xl:col-span-5"><label className="text-xs font-bold text-slate-500">Notes</label><input className="input-field mt-1" value={reorderAddForm.notes} onChange={e => setReorderAddForm({ ...reorderAddForm, notes: e.target.value })} placeholder="Optional details" /></div>
-                <button className="btn-primary h-11"><Plus size={15} /> Add custom line</button>
-              </form>
-            </>
-          )}
-          </>
-          )}
         </div>
       )}
 
@@ -1533,6 +1104,8 @@ export default function Needs() {
             <div className="space-y-1.5">
               <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Urgency</label>
               <select className="input-field cursor-pointer" value={needForm.urgency} onChange={e => setNeedForm({...needForm, urgency: e.target.value})}>
+                <option value="Urgent">Urgent · Buy now</option>
+                <option value="Next Tuesday">Next Tuesday shopping</option>
                 <option value="Low">Low</option>
                 <option value="Medium">Medium</option>
                 <option value="High">High</option>
@@ -1861,30 +1434,7 @@ export default function Needs() {
 
       <DeleteConfirmModal isOpen={deleteListModal.open} onClose={() => setDeleteListModal({ open: false, data: null })} onConfirm={handleDeleteList} loading={submitting} title="Remove Procurement List" />
       <DeleteConfirmModal isOpen={deleteItemModal.open} onClose={() => setDeleteItemModal({ open: false, data: null })} onConfirm={handleDeleteItem} loading={submitting} title="Remove Item from List" />
-      <Modal isOpen={inventoryPickerOpen} onClose={() => setInventoryPickerOpen(false)} title="Add registered inventory">
-        <div className="space-y-5">
-          <p className="text-sm text-slate-600">Search active items across departments, select the ones to add, then edit quantities in the draft.</p>
-          <form onSubmit={event => { event.preventDefault(); searchInventoryPicker(); }} className="flex gap-2">
-            <input autoFocus className="input-field min-w-0 flex-1" placeholder="Search inventory by item name or department" value={inventoryPickerSearch} onChange={event => setInventoryPickerSearch(event.target.value)} />
-            <button type="submit" className="btn-primary h-12 px-4"><Search size={16} /> Search</button>
-          </form>
-          <div className="max-h-[45dvh] overflow-y-auto rounded-2xl border border-slate-200 divide-y divide-slate-100">
-            {inventoryPickerLoading ? <div className="flex justify-center p-10"><Loader2 className="animate-spin text-[#A0604E]" /></div> : inventoryPickerResults.map(item => {
-              const key = `${item.source_table}:${item.id}`;
-              return <label key={key} className="flex cursor-pointer items-start gap-3 p-4 hover:bg-slate-50">
-                <input type="checkbox" className="mt-1" checked={inventoryPickerSelection.has(key)} onChange={event => setInventoryPickerSelection(previous => { const next = new Set(previous); event.target.checked ? next.add(key) : next.delete(key); return next; })} />
-                <span className="min-w-0 flex-1"><span className="block font-bold text-slate-800">{item.name}</span><span className="mt-1 block text-xs text-slate-500">{item.department} · Current stock: {item.quantity} {item.unit}{item.group_name ? ` · ${item.group_name}` : ''}</span></span>
-                <span className="shrink-0 text-xs text-slate-500">{item.item_type === 'stocked' ? 'Stocked' : 'Purchase only'}</span>
-              </label>;
-            })}
-            {!inventoryPickerLoading && inventoryPickerResults.length === 0 && <p className="p-8 text-center text-sm text-slate-500">Search to find registered items.</p>}
-          </div>
-          <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
-            <span className="text-xs font-semibold text-slate-500">{inventoryPickerSelection.size} selected</span>
-            <button type="button" onClick={addSelectedInventoryItems} disabled={!inventoryPickerSelection.size || submitting} className="btn-primary h-12 px-5"><Plus size={16} /> Add selected</button>
-          </div>
-        </div>
-      </Modal>
+
     </div>
   );
 }

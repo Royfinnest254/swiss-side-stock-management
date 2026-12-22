@@ -921,7 +921,7 @@ export default function Kitchen() {
 
       <Modal isOpen={itemModal.open} onClose={() => setItemModal({ ...itemModal, open: false })} title={itemForm.is_folder ? (itemModal.mode === 'add' ? 'Create Kitchen Group' : 'Edit Kitchen Group') : (itemModal.mode === 'add' ? 'Add Kitchen Item' : 'Edit Kitchen Item')}>
         <form onSubmit={handleSaveItem} className="space-y-6">
-          {!itemForm.is_folder && <InventoryBehaviorFields value={inventoryBehavior} onChange={setInventoryBehavior} reorderLevel={itemForm.reorder_level} onReorderLevelChange={value => setItemForm(prev => ({ ...prev, reorder_level: value }))} />}
+          {!itemForm.is_folder && <InventoryBehaviorFields menuDriven value={inventoryBehavior} onChange={setInventoryBehavior} reorderLevel={itemForm.reorder_level} onReorderLevelChange={value => setItemForm(prev => ({ ...prev, reorder_level: value }))} />}
           <div className="grid grid-cols-2 gap-6">
             {!itemForm.is_folder && <InformationalKgField value={itemForm.kg_on_hand} onChange={e => setItemForm(prev => ({ ...prev, kg_on_hand: e.target.value }))} />}
             <div className="space-y-1.5 col-span-2">
