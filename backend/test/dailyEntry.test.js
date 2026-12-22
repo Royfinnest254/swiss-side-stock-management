@@ -41,5 +41,3 @@ test('posts reviewed purchase and movement in one transaction',async()=>{
   assert.ok(queries.some(([sql,args])=>sql.includes('quantity=quantity+?')&&args[0]===1));
   assert.ok(queries.some(([sql])=>sql.includes('kitchen_transactions')));
 });
-
-\n

@@ -37,5 +37,3 @@ export default function MasterItems(){
     <button disabled={busy} className="btn-primary" onClick={save}>Confirm and create items</button></>}
   </section>;
 }
-
-\n

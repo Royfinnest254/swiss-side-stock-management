@@ -54,5 +54,3 @@ test('includes staff meals and preparation buffer',async()=>{
   assert.equal(r.status,200);assert.ok(Math.abs(r.body.lines[0].need-5.5)<0.00001);
   assert.ok(Math.abs(r.body.lines[0].buy-4.5)<0.00001);
 });
-
-\n

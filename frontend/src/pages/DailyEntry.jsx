@@ -83,5 +83,3 @@ export default function DailyEntry(){
     </section>}
   </main>;
 }
-
-\n

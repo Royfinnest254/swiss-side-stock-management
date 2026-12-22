@@ -44,5 +44,3 @@ CREATE TABLE IF NOT EXISTS inventory_receipt_lines (
   KEY ix_inventory_receipt_line_match (source_table, inventory_item_id),
   CONSTRAINT fk_inventory_receipt_line_header FOREIGN KEY (receipt_id) REFERENCES inventory_receipts(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-\n

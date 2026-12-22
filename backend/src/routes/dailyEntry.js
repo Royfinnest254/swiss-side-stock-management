@@ -107,5 +107,3 @@ router.post('/purchases', async (req,res) => {
   finally{conn.release();}
 });
 module.exports=router;
-
-\n
