@@ -4,7 +4,8 @@ import { Link } from 'react-router-dom';
 import liveApi, { getApiErrorMessage } from '../lib/api';
 import { previewApi } from '../lib/kitchenPlanningPreviewApi';
 import december from '../data/decemberMenu.json';
-import { csv, download } from '../lib/csv';
+import { download } from '../lib/csv';
+import { downloadTemplate, readTemplate } from '../lib/excelTemplates';
 
 const days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const meals=['Breakfast','Lunch','Dinner'];
@@ -156,7 +157,7 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
   async function importMenu(file) {
     if(!file)return;
     try{
-      const rows=csv(await file.text());
+      const rows=await readTemplate(file);
       if(rows[0]?.map(s=>s.trim().toLowerCase()).join(',')!=='date,meal,dish')throw Error('Use Date, Meal, Dish headers.');
       const records=rows.slice(1).filter(r=>r[2]?.trim()).map(([date,meal,dish])=>({date:date?.trim(),meal:meals.find(m=>m.toLowerCase()===meal?.trim().toLowerCase()),dish:dish?.trim()}));
       if(!records.length||records.some(r=>!/^\d{4}-\d{2}-\d{2}$/.test(r.date)||Number.isNaN(Date.parse(r.date))||new Date(r.date).toISOString().slice(0,10)!==r.date||!r.meal||r.dish.length>180))throw Error('Check dates, meals and dish names.');
@@ -192,12 +193,12 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
       if(templatePeriod==='Month'&&date.slice(0,7)!==first.slice(0,7))break;
       dates.push(date);
     }
-    download('menu-template.csv',[['Date','Meal','Dish'],...dates.flatMap(d=>meals.map(m=>[d,m,'']))]);
+    downloadTemplate('menu-template',{title:'Menu planning',headers:['Date','Meal','Dish'],rows:dates.flatMap(d=>meals.map(m=>[d,m,''])),editable:[2],widths:[18,20,42],lists:{1:meals},instructions:['Enter one dish per row. Repeat the date and meal for additional dishes.','Dates use YYYY-MM-DD. Add rows for additional dishes.']});
   }
   async function importRecipes(file){
     if(!file)return;
     try{
-      const rows=csv(await file.text());
+      const rows=await readTemplate(file);
       if(rows[0]?.map(x=>x.trim().toLowerCase()).join(',')!=='dish,batch_portions,ingredient,quantity,unit')throw Error('Use the downloaded recipe template headers.');
       const parsed=rows.slice(1).filter(r=>r.some(x=>x.trim())).map(([dish,yieldQty,ingredient,qty,unit])=>{
         const matches=kitchen.filter(i=>i.name.trim().toLowerCase()===ingredient?.trim().toLowerCase()&&i.unit.toLowerCase()===unit?.trim().toLowerCase());
@@ -223,7 +224,7 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
   async function importShopping(file){
     if(!file)return;
     try{
-      const rows=csv(await file.text());
+      const rows=await readTemplate(file);
       if(rows[0]?.map(x=>x.trim().toLowerCase()).join(',')!=='source,id,item,unit,buy,price')throw Error('Use the downloaded shopping template.');
       const parsed=rows.slice(1).filter(r=>r[4]!==''&&r[4]!=null).map(([source,id,name,unit,buy,price])=>{
         const item=items.find(i=>i.source_table===source&&String(i.id)===id);
@@ -251,7 +252,7 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
   async function importCounts(file){
     if(!file)return;
     try{
-      const rows=csv(await file.text());
+      const rows=await readTemplate(file);
       if(rows[0]?.join(',')!=='Source,ID,Item,Unit,Recorded,Actual')throw Error('Use the downloaded count template.');
       const parsed=rows.slice(1).filter(r=>r[5]!=='').map(r=>{
         const item=items.find(i=>i.source_table===r[0]&&String(i.id)===r[1]);
@@ -340,11 +341,11 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
       <div className="flex flex-wrap gap-2"><button className={secondary} onClick={()=>print('menu')}>Print menu</button><button disabled={dirty} className={secondary} onClick={()=>downloadPdf('menu-pdf?name='+encodeURIComponent(menu),'Swiss-Side-menu')}>Download saved menu PDF</button><button className={secondary} onClick={()=>download('menu.csv',menuRows())}>Export menu CSV</button></div></>}
       <div className="rounded-xl border p-4 space-y-3">
       <h3 className="font-bold">Import a menu</h3>
-      <p className="text-sm text-slate-600">Choose a period and date, download the CSV, and enter one dish per row. Keep the headers and use YYYY-MM-DD dates. Upload and review before saving.</p>
+      <p className="text-sm text-slate-600">Choose a period and date, download the Excel template, and enter one dish per row. Keep the headers and use YYYY-MM-DD dates. Upload and review before saving.</p>
       <Label name="Template period"><select className={field} value={templatePeriod} onChange={e=>setTemplatePeriod(e.target.value)}>{['Day','Week','Month'].map(p=><option key={p}>{p}</option>)}</select></Label>
       <Label name="Date in the period"><input className={field} type="date" value={start} onChange={e=>setStart(e.target.value)}/></Label>
       <button className={secondary} onClick={menuTemplate}>Download template</button>
-      <Label name="Upload completed menu CSV"><input type="file" accept=".csv" onChange={e=>importMenu(e.target.files[0])}/></Label>
+      <Label name="Upload completed menu"><input type="file" accept=".xlsx,.csv" onChange={e=>importMenu(e.target.files[0])}/></Label>
       {imported&&<div><div className="max-h-48 overflow-auto">{imported.map((r,i)=><p key={i}>{r.date} · {r.meal} · {r.dish}</p>)}</div><button className={primary} onClick={confirmImport}>Import using new menu name above</button></div>}
       </div>
       <button disabled={!dirty||busy} className={primary} onClick={saveLibrary}>Save library</button>
@@ -361,8 +362,8 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
       <div className="space-y-3 rounded-xl border p-4">
         <h3 className="font-bold">Recipe CSV</h3>
         <p className="text-sm text-slate-600">Use one row per ingredient. Enter the same batch portions for each row of a dish and match the Kitchen item name and unit exactly. Imported recipes require verification.</p>
-        <button className={secondary} onClick={()=>download('recipe-template.csv',[['Dish','Batch_portions','Ingredient','Quantity','Unit'],...allDishes.map(d=>[d,'','','',''])])}>Download recipe template</button>
-        <Label name="Upload recipe CSV"><input type="file" accept=".csv" onChange={e=>importRecipes(e.target.files[0])}/></Label>
+        <button className={secondary} onClick={()=>downloadTemplate('recipe-template',{title:'Recipe library',headers:['Dish','Batch_portions','Ingredient','Quantity','Unit'],rows:allDishes.map(d=>[d,'','','','']),editable:[0,1,2,3,4],widths:[36,20,32,18,18],instructions:['Enter one ingredient per row. Repeat dish and batch portions for each ingredient.','Use the exact kitchen item name and stock unit. Review matches before saving.']})}>Download recipe template</button>
+        <Label name="Upload recipe workbook"><input type="file" accept=".xlsx,.csv" onChange={e=>importRecipes(e.target.files[0])}/></Label>
         {recipeImport&&<><div className="max-h-56 overflow-auto">{recipeImport.map((r,i)=><p key={i} className={r.item?'text-sm':'text-sm text-amber-700'}>{r.dish} · {r.ingredient} · {r.qty} {r.unit} · {r.item?'Matched':'Unmatched'}</p>)}</div>
         <button className={primary} disabled={recipeImport.some(r=>!r.item)} onClick={confirmRecipes}>Confirm recipe import</button></>}
       </div>
@@ -425,8 +426,8 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
       {!sent&&<details className="rounded-xl border p-3">
         <summary className="cursor-pointer font-bold">Edit shopping quantities by CSV</summary>
         <p className="my-2 text-sm text-slate-600">Download the current lines, edit Buy and Price only, then upload and review. Omitted lines remain unchanged.</p>
-        <button className={secondary} onClick={()=>download('shopping-template.csv',[['Source','ID','Item','Unit','Buy','Price'],...result.lines.map(l=>[l.source_table,l.id,l.name,l.unit,l.buy,l.price])])}>Download shopping template</button>
-        <Label name="Upload completed shopping CSV"><input type="file" accept=".csv" onChange={e=>importShopping(e.target.files[0])}/></Label>
+        <button className={secondary} onClick={()=>downloadTemplate('shopping-template',{title:'Weekly shopping budget',headers:['Source','ID','Item','Unit','Buy','Price'],rows:result.lines.map(l=>[l.source_table,l.id,l.name,l.unit,l.buy,l.price]),editable:[4,5],widths:[24,14,36,18,18,18],instructions:['Edit Buy and Price only. Prices are in KES per stock unit.','Keep source, ID, item and unit unchanged. Upload to review changes.']})}>Download shopping template</button>
+        <Label name="Upload completed shopping workbook"><input type="file" accept=".xlsx,.csv" onChange={e=>importShopping(e.target.files[0])}/></Label>
         {shoppingImport&&<><div>{shoppingImport.map(r=><p key={itemKey(r.item)} className="text-sm">{r.item.name} · {r.qty} {r.item.unit} · {money(r.price)}</p>)}</div>
         <button className={primary} onClick={confirmShopping}>Apply reviewed changes</button></>}
       </details>}
@@ -441,8 +442,8 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
       <Label name="Reference"><input className={field} value={countLabel} onChange={e=>setCountLabel(e.target.value)}/></Label>
       <Label name="Department"><select className={field} value={department} onChange={e=>{setDepartment(e.target.value);setCountImport(null);}}>{['All departments',...new Set(items.map(i=>i.department))].map(d=><option key={d}>{d}</option>)}</select></Label></div>
       <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th>Item</th><th>Recorded</th><th>Actual</th></tr></thead><tbody>{visible.map(i=><tr key={countKey(i)} className="border-t"><td className="p-2">{i.department} · {i.name} ({i.unit})</td><td>{i.quantity}</td><td><input className="w-24 rounded border p-2" type="number" min="0" step="any" placeholder="Blank" value={counts[countKey(i)]??''} onChange={e=>setCounts(c=>({...c,[countKey(i)]:e.target.value}))}/></td></tr>)}</tbody></table></div>
-      <div className="flex flex-wrap gap-2"><button className={secondary} onClick={()=>print('count')}>Print count sheet</button><button className={secondary} onClick={()=>downloadPdf('count-pdf?department='+encodeURIComponent(department),'Swiss-Side-count')}>Download count PDF</button><button className={secondary} onClick={()=>download('count.csv',[['Source','ID','Item','Unit','Recorded','Actual'],...visible.map(i=>[i.source_table,i.id,i.name,i.unit,i.quantity,''])])}>Download count CSV</button></div>
-      <Label name="Upload completed count CSV"><input type="file" accept=".csv" onChange={e=>importCounts(e.target.files[0])}/></Label>
+      <div className="flex flex-wrap gap-2"><button className={secondary} onClick={()=>print('count')}>Print count sheet</button><button className={secondary} onClick={()=>downloadPdf('count-pdf?department='+encodeURIComponent(department),'Swiss-Side-count')}>Download count PDF</button><button className={secondary} onClick={()=>downloadTemplate('stock-count',{title:'Physical stock count',headers:['Source','ID','Item','Unit','Recorded','Actual'],rows:visible.map(i=>[i.source_table,i.id,i.name,i.unit,i.quantity,'']),editable:[5],widths:[24,14,36,18,18,18],instructions:['Enter the physically counted quantity in Actual. Enter 0 for an empty item.','Leave uncounted items blank. Review before posting to live stock.']})}>Download count Excel</button></div>
+      <Label name="Upload completed count workbook"><input type="file" accept=".xlsx,.csv" onChange={e=>importCounts(e.target.files[0])}/></Label>
       {countImport&&<div><strong>Imported counts for review</strong>{countImport.map((r,i)=><p key={i}>{r.item.name} · {r.previous} → {r.actual} {r.item.unit}</p>)}<button className={secondary} onClick={()=>setCountImport(null)}>Discard import</button></div>}
       <button disabled={busy} className={primary} onClick={postCounts}>Review & post counts</button>
       <details><summary className="cursor-pointer font-bold">Count history</summary>{sessions.map(s=><p key={s.id}>{s.counted_on} · {s.reference_label} · {s.lines?.length} items</p>)}</details>
