@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../lib/api';
 import KitchenPlanning from './KitchenPlanning';
-import { csv, download } from '../lib/csv';
+import { downloadTemplate, readTemplate } from '../lib/excelTemplates';
 import MasterItems from './MasterItems';
 
 const key=i=>i.source_table+':'+i.id;
@@ -27,7 +27,7 @@ export default function DailyEntry(){
   async function importPurchase(file){
     if(!file)return;
     try{
-      const rows=csv(await file.text());
+      const rows=await readTemplate(file);
       if(rows[0]?.map(s=>s.trim().toLowerCase()).join(',')!=='source,id,item,unit,packs,units_per_pack,total')throw Error('Use the downloaded purchase template.');
       const parsed=rows.slice(1).filter(r=>r[4]||r[5]||r[6]).map(([source,id,name,unit,packs,size,total])=>{
         const item=items.find(i=>i.source_table===source&&String(i.id)===id&&i.name===name&&i.unit===unit);
@@ -66,10 +66,10 @@ export default function DailyEntry(){
       {selected&&Number(packs)>0&&Number(size)>0&&Number(total)>0&&<p className="text-sm text-slate-600">Adds {Number(packs)*Number(size)} {selected.unit} · {money(Number(total)/(Number(packs)*Number(size)))} per {selected.unit}</p>}
       <button className="btn-secondary" onClick={add}>Add line</button>
       <details className="space-y-3 rounded-xl border p-4">
-        <summary className="cursor-pointer font-bold">Import purchase CSV</summary>
+        <summary className="cursor-pointer font-bold">Import purchase workbook</summary>
         <p className="text-sm text-slate-600">Fill packs, stock units per pack and printed total for purchased items. Leave other rows blank. Keep item IDs and units unchanged.</p>
-        <button className="btn-secondary" onClick={()=>download('purchase-template.csv',[['Source','ID','Item','Unit','Packs','Units_per_pack','Total'],...items.map(i=>[i.source_table,i.id,i.name,i.unit,'','',''])])}>Download template</button>
-        <label className="block text-sm font-bold">Upload completed CSV<input className="input-field mt-1" type="file" accept=".csv" onChange={e=>importPurchase(e.target.files[0])}/></label>
+        <button className="btn-secondary" onClick={()=>downloadTemplate('purchase-template',{title:'Purchase entry',headers:['Source','ID','Item','Unit','Packs','Units_per_pack','Total'],rows:items.map(i=>[i.source_table,i.id,i.name,i.unit,'','','']),editable:[4,5,6],widths:[24,14,36,18,16,20,18],instructions:['Enter packs, stock units per pack and the printed line total in KES.','Leave unpurchased items blank. Keep source, ID, item and unit unchanged.']})}>Download template</button>
+        <label className="block text-sm font-bold">Upload completed workbook<input className="input-field mt-1" type="file" accept=".xlsx,.csv" onChange={e=>importPurchase(e.target.files[0])}/></label>
         {imported&&<><div className="max-h-48 overflow-auto">{imported.map(i=><p key={key(i)} className="text-sm">{i.name} · {i.packs*i.size} {i.unit} · {money(i.total)}</p>)}</div>
           <button className="btn-secondary" onClick={()=>{
             if(imported.some(i=>lines.some(l=>key(l)===key(i)))){setError('An imported item is already on the purchase. Remove the existing line first.');return;}
