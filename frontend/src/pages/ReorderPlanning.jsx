@@ -106,6 +106,15 @@ export default function ReorderPlanning({ preview = false }) {
       setNotice(`Receipt draft #${id} reopened for review.`);
     } catch (err) { setNotice(err?.error || 'Could not reopen this receipt draft.'); }
   };
+  useEffect(() => {
+    if (preview || window.location.hash !== '#receipts') return;
+    const section = document.getElementById('receipts');
+    if (section) { section.open = true; section.scrollIntoView({ block: 'start' }); }
+    const id = new URLSearchParams(window.location.search).get('receipt');
+    if (id && /^\d+$/.test(id)) openSavedReceipt(id);
+    // Open the requested receipt when entering this page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview]);
 
   const computed = useMemo(() => rows.map(item => ({ ...item, ...calculate(item, Number(expectedGuests) || 0),
     buy: item.draftBuy === undefined ? calculate(item, Number(expectedGuests) || 0).buy : Number(item.draftBuy || 0),
@@ -394,7 +403,7 @@ export default function ReorderPlanning({ preview = false }) {
     </section>
     </>}
 
-    <details className="system-card overflow-hidden">
+    <details id="receipts" className="system-card overflow-hidden">
       <summary className="cursor-pointer list-none p-5 text-sm font-black">Receipt processing <span className="ml-2 font-normal text-slate-500">Optional separate task · review supplier receipts</span></summary>
       <section className="border-t border-slate-100 p-5 md:p-7">
       <div className="flex flex-wrap items-start justify-between gap-3">

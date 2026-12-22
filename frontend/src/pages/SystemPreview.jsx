@@ -2,6 +2,8 @@
 import { useMemo, useState } from 'react';
 import { Activity, AlertTriangle, ArrowDown, ArrowLeftRight, ArrowUp, BarChart3, Bell, ChevronRight, ClipboardList, CookingPot, Download, Dumbbell, FileText, Flower2, Home, LayoutDashboard, Package, Plus, Search, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Truck, Users, WashingMachine, Wrench, X } from 'lucide-react';
 import ReorderPlanning from './ReorderPlanning';
+import KitchenPlanning from './KitchenPlanning';
+import { readSystemInventory, syncSystemInventory, readPreviewPlans } from '../lib/kitchenPlanningPreviewApi';
 import Sidebar from '../components/Sidebar';
 import TopBar from '../components/TopBar';
 
@@ -23,6 +25,9 @@ const seed = [
   { id: 8, name: 'Laundry detergent', department: 'Laundry', category: 'Chemical', quantity: 15, unit: 'L', minimum: 8, target: 18, pack: 10, price: 1100, guest: true, area: 'Laundry', last: 'Received 2 days ago' },
   { id: 9, name: 'Printer paper', department: 'General Supplies', category: 'Office', quantity: 2, unit: 'ream', minimum: 3, target: 8, pack: 5, price: 620, guest: false, area: 'Office', last: 'Counted last week' },
   { id: 10, name: 'Room soap', department: 'Supplies', category: 'Guest amenities', quantity: 32, unit: 'each', minimum: 24, target: 72, pack: 24, price: 900, guest: true, area: 'Housekeeping store', last: 'Received 3 days ago' },
+  { id: 11, name: 'Eggs', department: 'Kitchen', category: 'Dairy', quantity: 40, unit: 'pcs', minimum: 10, target: 60, pack: 1, price: 15, area: 'Kitchen store', last: 'Counted today' },
+  { id: 12, name: 'Beef', department: 'Kitchen', category: 'Meat', quantity: 3, unit: 'kg', minimum: 2, target: 10, pack: 1, price: 650, area: 'Freezer', last: 'Counted today' },
+  { id: 13, name: 'Onions', department: 'Kitchen', category: 'Produce', quantity: 2, unit: 'kg', minimum: 1, target: 5, pack: 1, price: 120, area: 'Produce store', last: 'Counted today' },
 ];
 
 const initialNeeds = [
@@ -40,16 +45,17 @@ function stockStatus(item) {
 }
 
 export default function SystemPreview() {
-  const [page, setPage] = useState('dashboard');
+  const [page, setPage] = useState(()=>new URLSearchParams(window.location.search).get('module')==='weekly-shopping'?'weekly-shopping':'dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [items, setItems] = useState(seed);
+  const [items, setItems] = useState(()=>readSystemInventory(seed));
   const [needs, setNeeds] = useState(initialNeeds);
+  const [shoppingPlans,setShoppingPlans] = useState(readPreviewPlans);
   const [search, setSearch] = useState('');
   const [dialog, setDialog] = useState(null);
   const [toast, setToast] = useState('Demo workspace · all changes are held in this browser preview only.');
   const [draft, setDraft] = useState({ name: '', department: 'Kitchen', category: '', quantity: 0, unit: 'each', minimum: 0, target: 0, pack: 1, price: 0, guest: false, area: '' });
 
-  const pageTitle = page === 'reorder' ? 'Reorder planning' : modules.find(row => row[1] === page)?.[0] || 'Overview';
+  const pageTitle = page === 'weekly-shopping' ? 'Weekly Shopping' : page === 'reorder' ? 'Stock tools & receipts' : modules.find(row => row[1] === page)?.[0] || 'Overview';
   const selectedModule = modules.find(row => row[1] === page);
   const moduleItems = items.filter(item => selectedModule && item.department === selectedModule[0]);
   const visibleItems = useMemo(() => (page === 'dashboard' ? items : moduleItems)
@@ -74,16 +80,22 @@ export default function SystemPreview() {
     setDialog(null); setToast(`${action} recorded for ${item.name}: ${reason || 'staff entry'}.`);
   };
   const setNeedStatus = (id, status) => setNeeds(rows => rows.map(row => row.id === id ? { ...row, status } : row));
+  const navigate = next => {
+    if(next==='weekly-shopping')syncSystemInventory(items);
+    if(page==='weekly-shopping')setItems(current=>readSystemInventory(current));
+    if(next==='needs')setShoppingPlans(readPreviewPlans());
+    setPage(next);setSearch('');
+  };
 
   return <div className="flex h-screen overflow-hidden bg-[#F9FAFB]">
     {sidebarOpen && <div className="fixed inset-0 z-[200] bg-[#ede9e5]/60 backdrop-blur-sm lg:hidden" onClick={() => setSidebarOpen(false)} />}
     <div className={`fixed inset-y-0 left-0 z-[201] w-[280px] bg-white shadow-2xl transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
-      <Sidebar setSidebarOpen={setSidebarOpen} isMobile={sidebarOpen} preview onPreviewNavigate={next => { setPage(next); setSearch(''); }} activePreview={page} />
+      <Sidebar setSidebarOpen={setSidebarOpen} isMobile={sidebarOpen} preview onPreviewNavigate={navigate} activePreview={page} />
     </div>
     <main className="relative flex h-screen min-w-0 flex-1 flex-col">
       <TopBar onMenuClick={() => setSidebarOpen(true)} preview previewTitle={pageTitle} />
       <div className="flex-1 overflow-y-auto scrollbar-hide"><div className="mx-auto max-w-[1600px] p-4 md:p-8 lg:p-10">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-900"><span><strong>Interactive system preview.</strong> {toast}</span><a href="/preview/reorder" className="shrink-0 font-bold underline">Open reorder detail</a></div>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-900"><span><strong>Interactive system preview.</strong> {toast}</span><button onClick={()=>navigate('weekly-shopping')} className="shrink-0 font-bold underline">Open Weekly Shopping</button></div>
         {page === 'dashboard' && <>
           <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><div className="text-xs font-black uppercase tracking-[.2em] text-[#A0604E]">Good morning</div><h1 className="mt-1 text-3xl font-black">Camp overview</h1><p className="mt-1 text-sm text-slate-500">A current snapshot of stock, requests, and activity across the departments.</p></div><button onClick={() => setPage('needs')} className="rounded-xl bg-white px-4 py-3 text-sm font-bold shadow-sm">View {totalLines} items below target <ChevronRight className="ml-2 inline" size={16}/></button></div>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[[Package,'Active stock items',items.length,'Across all stock departments','text-blue-600','bg-blue-50'],[AlertTriangle,'Below minimum',lowCount,'Needs immediate review','text-rose-600','bg-rose-50'],[ShoppingCart,'Below target',totalLines,'Suggested lines for review','text-amber-600','bg-amber-50'],[ClipboardList,'Open requests',needs.filter(row => row.status !== 'Completed').length,'Maintenance and staff requests','text-violet-600','bg-violet-50']].map(([Icon,label,value,sub,color,bg])=><div key={label} className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm"><div className="flex items-center justify-between"><span className="text-xs font-bold text-slate-500">{label}</span><span className={`flex h-9 w-9 items-center justify-center rounded-xl ${bg} ${color}`}><Icon size={18}/></span></div><div className="mt-3 text-3xl font-black">{value}</div><div className="mt-1 text-xs text-slate-400">{sub}</div></div>)}</div>
@@ -101,7 +113,14 @@ export default function SystemPreview() {
 
         {page === 'needs' && <><div className="mb-6"><p className="text-xs font-black uppercase tracking-[.2em] text-[#A0604E]">Operations</p><h1 className="mt-1 text-3xl font-black">Needs & purchasing</h1><p className="mt-1 text-sm text-slate-500">Service requests stay separate from the stock reorder plan.</p></div><div className="mb-5 flex flex-wrap gap-2"><button className="rounded-xl bg-[#A0604E] px-4 py-3 text-sm font-bold text-white">Requests</button><button onClick={()=>setPage('reorder')} className="rounded-xl bg-white px-4 py-3 text-sm font-bold shadow-sm">Reorder draft · {totalLines} suggested</button><button onClick={()=>setNeeds(rows=>[{id:Date.now(),type:'Staff request',title:'New staff request',department:'General',status:'Pending',urgency:'Normal'},...rows])} className="ml-auto inline-flex items-center gap-2 rounded-xl border bg-white px-4 py-3 text-sm font-bold"><Plus size={15}/> Add request</button></div><section className="space-y-3">{needs.map(row=><div key={row.id} className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-100 bg-white p-5"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-[#A0604E]">{row.type==='Maintenance'?<Wrench size={18}/>:<ClipboardList size={18}/>}</div><div className="min-w-[180px] flex-1"><div className="font-bold">{row.title}</div><div className="mt-1 text-xs text-slate-500">{row.type} · {row.department} · {row.urgency} priority</div></div><span className="rounded-full bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800">{row.status}</span><select aria-label={`Change status ${row.title}`} className="rounded-lg border border-slate-200 px-3 py-2 text-xs" value={row.status} onChange={e=>setNeedStatus(row.id,e.target.value)}>{['Pending','Approved','In progress','Completed','Dismissed'].map(status=><option key={status}>{status}</option>)}</select></div>)}</section></>}
 
+        {page === 'needs' && <section className="mb-5 space-y-3 rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-black">Weekly shopping lists</h2><button className="btn-secondary px-4 py-2 text-sm" onClick={()=>navigate('weekly-shopping')}>Open Weekly Shopping</button></div>
+          {!shoppingPlans.length&&<p className="text-sm text-slate-500">Reviewed lists sent from Weekly Shopping will appear here.</p>}
+          {shoppingPlans.map(p=><div key={p.id} className="border-t py-3"><strong>{p.name}</strong><p className="text-xs text-slate-500">{p.inputs.starts_on} · KES {Number(p.snapshot.total).toLocaleString()}</p>
+            {p.snapshot.lines.filter(l=>l.buy>0).map(l=><p key={l.source_table+':'+l.id} className="text-sm">{l.department} · {l.name} · {Number(l.buy.toFixed(3))} {l.unit}</p>)}</div>)}
+        </section>}
         {page === 'reorder' && <ReorderPlanning preview/>}
+        {page === 'weekly-shopping' && <KitchenPlanning preview/>}
 
         {page === 'accommodation' && <><div className="mb-6"><p className="text-xs font-black uppercase tracking-[.2em] text-[#A0604E]">Properties & rooms</p><h1 className="mt-1 text-3xl font-black">Accommodation</h1><p className="mt-1 text-sm text-slate-500">Room assets and condition checks are separate from consumable inventory.</p></div><div className="grid gap-4 md:grid-cols-3">{[['Swiss Side Main Camp','18 rooms','2 rooms need attention'],['Lake House','6 rooms','All room checks current'],['Staff quarters','8 rooms','1 open maintenance note']].map(([name,rooms,sub])=><div key={name} className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm"><Home className="mb-4 text-[#A0604E]"/><h2 className="font-black">{name}</h2><p className="mt-1 text-sm text-slate-500">{rooms}</p><div className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">{sub}</div><button className="mt-4 text-xs font-bold text-[#A0604E]">View rooms →</button></div>)}</div><div className="mt-5 rounded-2xl border border-slate-100 bg-white p-5"><h2 className="font-black">Occupancy input for planning</h2><p className="mt-2 text-sm text-slate-500">For this first design, enter aggregate guest-nights in Stock Planning. No booking records, guest names, or room numbers are used in stock suggestions.</p><button onClick={()=>setPage('reorder')} className="mt-4 rounded-xl bg-[#A0604E] px-4 py-3 text-sm font-bold text-white">Open stock planning</button></div></>}
 

@@ -22,6 +22,7 @@ frontend/.env.production
 
 # Database Backups and SQL Dumps
 *.sql
+!backend/sql/kitchen-planning-schema.sql
 !backend/sql/stock-planning-schema.sql
 !backend/sql/stock-planning-database-check.sql
 !backend/sql/receipt-folder-upgrade.sql

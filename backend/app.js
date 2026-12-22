@@ -98,6 +98,7 @@ const roomsRoutes = require('./src/routes/rooms');
 const transactionsRoutes = require('./src/routes/transactions');
 const usageTrackingRoutes = require('./src/routes/usageTracking');
 const stockPlanningRoutes = require('./src/routes/stockPlanning');
+const kitchenPlanningRoutes = require('./src/routes/kitchenPlanning');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
@@ -121,6 +122,7 @@ app.use('/api/rooms', roomsRoutes);
 app.use('/api/transactions', transactionsRoutes);
 app.use('/api/usage-tracking', usageTrackingRoutes);
 app.use('/api/stock-planning', stockPlanningRoutes);
+app.use('/api/kitchen-planning', kitchenPlanningRoutes);
 
 // Remove debug route from production
 // DO NOT add /debug-db back
