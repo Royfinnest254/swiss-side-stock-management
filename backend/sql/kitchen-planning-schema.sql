@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS stock_count_sessions (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   counted_on DATE NOT NULL,
   reference_label VARCHAR(180) NOT NULL,
-  lines LONGTEXT NOT NULL,
+  `lines` LONGTEXT NOT NULL,
   created_by BIGINT UNSIGNED NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY ix_stock_count_date (counted_on)

@@ -306,7 +306,7 @@ router.post('/counts',async(req,res)=>{
       await conn.query(`UPDATE \`${l.source_table}\` SET quantity=? WHERE id=?`,[l.actual,l.id]);
       audit.push({...item,source_table:l.source_table,previous:Number(item.quantity),actual:Number(l.actual)});
     }
-    const [saved]=await conn.query('INSERT INTO stock_count_sessions (counted_on,reference_label,lines,created_by) VALUES (?,?,?,?)',[date,label.trim(),JSON.stringify(audit),req.user.id]);
+    const [saved]=await conn.query('INSERT INTO stock_count_sessions (counted_on,reference_label,`lines`,created_by) VALUES (?,?,?,?)',[date,label.trim(),JSON.stringify(audit),req.user.id]);
     await conn.commit();res.json({id:saved.insertId});
   }catch(err){await conn.rollback();return fail(res,err);}finally{conn.release();}
 });
