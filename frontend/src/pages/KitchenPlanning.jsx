@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import liveApi, { getApiErrorMessage } from '../lib/api';
@@ -39,6 +39,7 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
   const [monthToAdd,setMonthToAdd]=useState('');
   const [selectedDay,setSelectedDay]=useState(0);
   const [dish,setDish]=useState('');
+  const recipeEditorRef=useRef(null);
   const [dishSearch,setDishSearch]=useState('');
   const [start,setStart]=useState(monday);
   const [name,setName]=useState('Weekly shopping');
@@ -80,6 +81,11 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
     }catch(e){error(e);}finally{setLoading(false);}
   }
   useEffect(()=>{Promise.resolve().then(reload);},[]);
+  useEffect(()=>{
+    if(!dish||tab!=='Recipes')return;
+    const frame=requestAnimationFrame(()=>recipeEditorRef.current?.scrollIntoView({behavior:'smooth',block:'center'}));
+    return ()=>cancelAnimationFrame(frame);
+  },[dish,tab]);
   const invalidate=()=>{if(sent)setPlanId(null);setResult(null);setNeedsCalc(false);setSent(null);setReady(false);};
   const editDoc=fn=>{setDoc(fn);setDirty(true);invalidate();};
   async function saveLibrary() {
@@ -254,16 +260,16 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
     {!countsOnly&&tab==='Recipes'&&<section className={card}><h2 className="text-xl font-black">Recipes and dishes</h2>
       <p className="text-sm text-slate-600">Search for a dish, open it, then review or update the ingredients and amounts.</p>
       <Label name="Search dishes"><input className={field} type="search" value={dishSearch} onChange={e=>setDishSearch(e.target.value)} placeholder="Type part of a dish name"/></Label>
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{shownRecipes.map(d=>{const r=doc.recipes[d];return <button type="button" key={d} onClick={()=>setDish(d)} className={"rounded-xl border p-3 text-left transition "+(dish===d?"border-[#A0604E] bg-[#FFF8F4] shadow-sm":"border-slate-200 bg-white hover:border-[#A0604E]")}><strong className="block text-base">{d}</strong><span className="mt-1 block text-xs text-slate-500">{r?r.lines.length+" ingredients · makes "+r.yield+" servings":"Recipe details not entered"}</span><span className={"mt-2 inline-block rounded-full px-2 py-1 text-xs font-bold "+(r?.approved?"bg-emerald-50 text-emerald-800":"bg-amber-50 text-amber-800")}>{r?.approved?"Chef checked":"Needs a recipe check"}</span></button>;})}</div>
-      {!shownRecipes.length&&<p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">No dishes match that search. Add the dish in a menu first, then come back here to enter its ingredients.</p>}
-      {dish&&<div className="space-y-3 rounded-xl border border-[#E8DED9] bg-[#FFFCFA] p-4"><div><p className="text-xs font-bold uppercase tracking-wide text-[#A0604E]">Selected dish</p><h3 className="text-xl font-black">{dish}</h3><p className="text-sm text-slate-600">Add or check each ingredient below. The amounts are for the serving count shown.</p></div><Label name="How many servings does this recipe make?"><input className={field} type="number" min="1" value={recipe.yield} onChange={e=>updateRecipe({yield:Math.max(1,Number(e.target.value))})}/></Label>
+      {dish&&<div ref={recipeEditorRef} tabIndex={-1} className="scroll-mt-6 space-y-3 rounded-xl border border-[#E8DED9] bg-[#FFFCFA] p-4"><div><p className="text-xs font-bold uppercase tracking-wide text-[#A0604E]">Editing dish</p><h3 className="text-xl font-black">{dish}</h3><p className="text-sm text-slate-600">Change the ingredients or amounts below, then save changes.</p></div><Label name="How many servings does this recipe make?"><input className={field} type="number" min="1" value={recipe.yield} onChange={e=>updateRecipe({yield:Math.max(1,Number(e.target.value))})}/></Label>
       <p className="text-sm font-bold text-slate-700">Ingredients used for this dish</p>
-      {recipe.lines.map((l,i)=><div key={i} className="grid grid-cols-[1fr_140px_auto] items-end gap-2"><Label name="Ingredient"><select aria-label="Ingredient" className={field} value={l.item} onChange={e=>updateRecipe({lines:recipe.lines.map((v,j)=>j===i?{...v,item:Number(e.target.value)}:v)})}>{kitchen.map(x=><option key={x.id} value={x.id}>{x.name} ({x.unit})</option>)}</select></Label>
+      {recipe.lines.map((l,i)=><div key={i} className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_140px_auto] sm:items-end"><Label name="Ingredient"><select aria-label="Ingredient" className={field} value={l.item} onChange={e=>updateRecipe({lines:recipe.lines.map((v,j)=>j===i?{...v,item:Number(e.target.value)}:v)})}>{kitchen.map(x=><option key={x.id} value={x.id}>{x.name} ({x.unit})</option>)}</select></Label>
       <Label name="Amount used"><input aria-label="Amount used" className={field} type="number" min="0" step="any" value={l.qty} onChange={e=>updateRecipe({lines:recipe.lines.map((v,j)=>j===i?{...v,qty:Number(e.target.value)}:v)})}/></Label>
-      <button className={secondary} onClick={()=>updateRecipe({lines:recipe.lines.filter((_,j)=>i!==j)})}>Remove</button></div>)}
-      <button disabled={!kitchen.length} className={secondary} onClick={()=>updateRecipe({lines:[...recipe.lines,{item:Number(kitchen[0].id),qty:0}]})}>Add Kitchen ingredient</button>
+      <button type="button" className={secondary} onClick={()=>updateRecipe({lines:recipe.lines.filter((_,j)=>j!==i)})}>Remove</button></div>)}
+      <button type="button" disabled={!kitchen.length} className={secondary} onClick={()=>updateRecipe({lines:[...recipe.lines,{item:Number(kitchen[0].id),qty:0}]})}>Add Kitchen ingredient</button>
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={recipe.approved} disabled={!recipe.lines.length||recipe.lines.some(l=>!(l.qty>0))} onChange={e=>editDoc(d=>({...d,recipes:{...d.recipes,[dish]:{...recipe,approved:e.target.checked}}}))}/> A chef has checked these ingredient amounts and serving size</label>
       <p className="text-xs text-slate-500">Enter the amount of each ingredient used to make the number of servings above. Add missing ingredients in Kitchen first.</p></div>}
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{shownRecipes.map(d=>{const r=doc.recipes[d];return <button type="button" key={d} aria-pressed={dish===d} onClick={()=>setDish(d)} className={"rounded-xl border p-3 text-left transition "+(dish===d?"border-[#A0604E] bg-[#FFF8F4] shadow-sm ring-2 ring-[#A0604E]/20":"border-slate-200 bg-white hover:border-[#A0604E]")}><strong className="block text-base">{d}</strong><span className="mt-1 block text-xs text-slate-500">{r?r.lines.length+" ingredients · makes "+r.yield+" servings":"Recipe details not entered"}</span><span className={"mt-2 inline-block rounded-full px-2 py-1 text-xs font-bold "+(r?.approved?"bg-emerald-50 text-emerald-800":"bg-amber-50 text-amber-800")}>{r?.approved?"Chef checked":"Needs a recipe check"}</span></button>;})}</div>
+      {!shownRecipes.length&&<p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">No dishes match that search. Add the dish in a menu first, then come back here to enter its ingredients.</p>}
       <button disabled={!dirty||busy} className={primary} onClick={saveLibrary}>Save changes</button>
     </section>}
     {!countsOnly&&tab==='Weekly shopping'&&!planId&&<section className={card}><h2 className="text-xl font-black">Weekly shopping folders</h2><p className="text-sm text-slate-600">Create one folder for each week. Open it to enter the menu, guest numbers, and shopping items. Saved folders stay here so you can return to them.</p>
