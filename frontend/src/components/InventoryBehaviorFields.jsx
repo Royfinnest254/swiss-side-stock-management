@@ -11,10 +11,10 @@ export default function InventoryBehaviorFields({ value, onChange, reorderLevel,
           if (nextType !== 'stocked') onReorderLevelChange(0);
         }}>
           <option value="stocked">Keep a stock count</option>
-          <option value="tracked">Keep the item on the list only</option>
+          <option value="tracked">Keep in item list only</option>
           <option value="purchase_only">Buy when needed, without a stock count</option>
         </select>
-        <p className="mt-1 text-xs text-slate-500">Choose the option that fits how staff use this item.</p>
+        <p className="mt-1 text-xs text-slate-500">Stock items are counted and can update quantity when purchased. List-only items are not counted or included in shopping suggestions. Purchase-only items can be bought and recorded without keeping a stock balance.</p>
       </div>
       {itemType === 'stocked' && menuDriven && <p className="text-xs text-slate-600">Kitchen purchases are calculated from menus, recipes and guest counts in Weekly Shopping.</p>}
       {itemType === 'stocked' && !disabled && !menuDriven && <>
@@ -27,7 +27,8 @@ export default function InventoryBehaviorFields({ value, onChange, reorderLevel,
           <div><label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF]">Suggested amount to buy</label><input type="number" step="0.001" min={Number(reorderLevel || 0) + 0.001} required className="input-field mt-1" value={value.reorder_target ?? ''} onChange={e => onChange({ ...value, reorder_target: e.target.value })} /></div>
         </div>}
       </>}
-      {itemType === 'purchase_only' && <p className="text-xs text-slate-500">No stock count is kept for this item. Add it to a shopping list when you need to buy it.</p>}
+      {itemType === 'tracked' && <p className="text-xs text-slate-500">This item stays in the department list, but is not counted or added to shopping suggestions.</p>}
+      {itemType === 'purchase_only' && <p className="text-xs text-slate-500">No stock balance is kept. You can include it in shopping and record its purchase without changing counted stock.</p>}
     </section>
   );
 }

@@ -193,7 +193,7 @@ export default function Dashboard() {
                     </span>
                     <span className="shrink-0 text-right">
                       <span className="block font-black text-sm text-[#1A1A1A]">{item.quantity} <span className="text-xs font-bold text-[#9CA3AF]">{item.unit || 'Units'}</span></span>
-                      {Number(item.reorder_level) > 0 && Number(item.quantity) < Number(item.reorder_level) && <span className="text-[9px] font-black uppercase tracking-widest text-[#E24B4A]">Low stock</span>}
+                      {Number(item.auto_reorder_enabled) === 1 && Number(item.reorder_level) > 0 && Number(item.quantity) < Number(item.reorder_level) && <span className="text-[9px] font-black uppercase tracking-widest text-[#E24B4A]">Low stock</span>}
                     </span>
                   </button>
                 ))}

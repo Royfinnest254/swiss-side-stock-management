@@ -109,7 +109,6 @@ export const previewApi={
     if(spend){const p=d.plans.find(x=>x.id===Number(spend[1]));return {name:p.name,planned:p.snapshot.total,actual:0,variance:-p.snapshot.total,receipts:[],incomplete:true};}
     const p=path.match(/^\/kitchen-planning\/plans\/(\d+)\/pdf$/);
     if(p){const plan=d.plans.find(x=>x.id===Number(p[1]));return pdf([plan.name,...plan.snapshot.lines.map(l=>l.name+' '+l.buy+' '+l.unit),'Total KES '+plan.snapshot.total]);}
-    if(path.includes('count-pdf'))return pdf(['Sample stock count',...d.items.map(i=>i.name+' '+i.unit+' Actual: ______')]);
     if(path.includes('menu-pdf')){const name=new URLSearchParams(path.split('?')[1]).get('name');return pdf([name,...meals.flatMap(m=>d.document.menus[name][m].map(day=>m+': '+day.join(', ')))]);}
     throw Error('Preview action unavailable.');
   },

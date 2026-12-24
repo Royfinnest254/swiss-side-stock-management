@@ -136,8 +136,8 @@ export default function Laundry() {
     const payload = {
       name: itemForm.name,
       staff_member_name: staffMemberName.trim(),
-      quantity: itemForm.is_folder || inventoryBehavior.item_type === 'purchase_only' ? 0 : itemForm.quantity,
-      opened_quantity_remaining: itemForm.is_folder || inventoryBehavior.item_type === 'purchase_only' || itemForm.opened_quantity_remaining === '' || itemForm.opened_quantity_remaining == null ? null : Number(itemForm.opened_quantity_remaining),
+      quantity: itemForm.is_folder || inventoryBehavior.item_type !== 'stocked' ? 0 : itemForm.quantity,
+      opened_quantity_remaining: itemForm.is_folder || inventoryBehavior.item_type !== 'stocked' || itemForm.opened_quantity_remaining === '' || itemForm.opened_quantity_remaining == null ? null : Number(itemForm.opened_quantity_remaining),
       unit: itemForm.is_folder ? 'folder' : itemForm.unit,
       reorder_level: itemForm.is_folder || inventoryBehavior.item_type !== 'stocked' ? 0 : (itemForm.type === 'Products & Supplies' ? itemForm.reorder_level : 0),
       notes: itemForm.notes,
@@ -300,7 +300,7 @@ export default function Laundry() {
   const getStatus = (item) => {
     if (item.quantity <= 0) return 'out';
     if (item.status === 'repair_needed' || item.status === 'broken') return 'broken';
-    if (item.reorder_level > 0 && item.quantity < item.reorder_level) return 'low';
+    if (Number(item.auto_reorder_enabled) === 1 && item.reorder_level > 0 && item.quantity < item.reorder_level) return 'low';
     return 'available';
   };
 
@@ -316,7 +316,7 @@ export default function Laundry() {
   const visibleItems = inventoryView === 'all'
     ? filtered.filter(item => !item.is_folder)
     : inventoryView === 'low'
-      ? filtered.filter(item => !item.is_folder && (item.item_type || 'stocked') === 'stocked' && Number(item.reorder_level) > 0 && Number(item.quantity) < Number(item.reorder_level))
+      ? filtered.filter(item => !item.is_folder && (item.item_type || 'stocked') === 'stocked' && Number(item.auto_reorder_enabled) === 1 && Number(item.reorder_level) > 0 && Number(item.quantity) < Number(item.reorder_level))
       : inventoryView === 'unfiled'
         ? filtered.filter(item => !item.is_folder && (item.parent_id == null || !items.some(folder => folder.is_folder && String(folder.id) === String(item.parent_id))))
         : inventoryView === 'browse' && !folderNavigation.currentFolder
@@ -874,7 +874,7 @@ export default function Laundry() {
                   <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Unit</label>
                   <input className="input-field" value={itemForm.unit} onChange={e => setItemForm({...itemForm, unit: e.target.value})} required placeholder="pcs, liters, kg" />
                 </div>
-                {inventoryBehavior.item_type !== 'purchase_only' && <InventoryQuantityFields
+                {inventoryBehavior.item_type === 'stocked' && <InventoryQuantityFields
                   quantity={itemForm.quantity}
                   openedQuantityRemaining={itemForm.opened_quantity_remaining}
                   unit={itemForm.unit}

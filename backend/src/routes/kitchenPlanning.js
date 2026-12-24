@@ -93,36 +93,6 @@ router.get('/menu-pdf',async(req,res)=>{
     pdf.end();
   }catch(err){if(!res.headersSent)return fail(res,err);res.end();}
 });
-router.get('/count-pdf',async(req,res)=>{
-  try{
-    const department=String(req.query.department||'All departments');
-    if(department!=='All departments'&&!Object.values(sources).includes(department))return res.status(400).json({error:'Unknown department.'});
-    const items=[];
-    for(const [table,dept] of Object.entries(sources)) {
-      if(department!=='All departments'&&department!==dept)continue;
-      const [rows]=await pool.query(`SELECT name,unit,quantity FROM \`${table}\` WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND (?='kitchen_items' OR COALESCE(item_type,'stocked')='stocked') ORDER BY name`,[table]);
-      items.push(...rows.map(r=>({...r,department:dept})));
-    }
-    const pdf=new PDFDocument({margin:42,size:'A4',bufferPages:true});
-    res.setHeader('Content-Type','application/pdf');res.setHeader('Content-Disposition','attachment; filename="Swiss_Side_Count_Sheet.pdf"');pdf.pipe(res);
-    const generated=new Date().toLocaleDateString('en-GB'),countDate=new Date().toLocaleDateString('en-GB');
-    pdfBrand(pdf,'Physical stock count',['Count date '+countDate,'Department '+department,'Items '+items.length,'Prepared '+generated]);
-    const x=42,width=511,columns=[{label:'DEPARTMENT',x:50,w:100},{label:'ITEM',x:156,w:210},{label:'UNIT',x:370,w:55},{label:'CURRENT',x:430,w:60,align:'right'},{label:'COUNTED',x:500,w:45,align:'right'}];
-    let y=198;
-    const tableHeader=()=>{pdf.roundedRect(x,y,width,26,5).fill(pdfColors.brown);pdf.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(7.5);columns.forEach(c=>pdf.text(c.label,c.x,y+9,{width:c.w,align:c.align||'left'}));y+=26;};
-    tableHeader();
-    items.forEach((item,index)=>{
-      if(y+27>756){pdf.addPage();pdfBrand(pdf,'Physical stock count',['Department '+department,'Continued'],true);y=198;tableHeader();}
-      if(index%2===0)pdf.rect(x,y,width,27).fill(pdfColors.cream);
-      pdf.moveTo(x,y+27).lineTo(x+width,y+27).lineWidth(0.5).strokeColor(pdfColors.line).stroke();
-      pdf.fillColor(pdfColors.ink).font('Helvetica').fontSize(8);
-      const values=[item.department,item.name,item.unit,String(item.quantity??0),'________________'];
-      columns.forEach((c,i)=>pdf.text(values[i],c.x,y+9,{width:c.w,align:c.align||'left',ellipsis:true}));y+=27;
-    });
-    pdfFooters(pdf,generated);
-    pdf.end();
-  }catch(err){if(!res.headersSent)return fail(res,err);res.end();}
-});
 router.put('/workspace', async (req,res)=>{
   const {document,version}=req.body;
   if (!validDocument(document) || !Number.isSafeInteger(version) || version<0) return res.status(400).json({error:'Check the menu and recipe data.'});
@@ -139,7 +109,7 @@ router.get('/inventory', async (_req,res)=>{
   try {
     const items=[];
     for (const [table,department] of Object.entries(sources)) {
-      const [rows]=await pool.query(`SELECT id,name,unit,quantity,unit_price,reorder_level,reorder_target,auto_reorder_enabled FROM \`${table}\` WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND (?='kitchen_items' OR COALESCE(item_type,'stocked')='stocked') ORDER BY name`,[table]);
+      const [rows]=await pool.query(`SELECT id,name,unit,quantity,unit_price,reorder_level,reorder_target,auto_reorder_enabled,COALESCE(item_type,'stocked') AS item_type FROM \`${table}\` WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked') IN ('stocked','purchase_only') ORDER BY name`);
       items.push(...rows.map(r=>({...r,source_table:table,department})));
     }
     res.json({items});
@@ -155,7 +125,7 @@ async function calculate(conn,inputs) {
   if(doc.menuDates?.[inputs.menu] && doc.menuDates[inputs.menu]!==inputs.starts_on)
     throw Object.assign(Error('The selected menu belongs to a different week.'),{status:400});
   if (Number(workspace.version)!==Number(inputs.workspace_version)) throw Object.assign(Error('The menu library changed. Reload it before calculating.'),{status:409});
-  const [items]=await conn.query('SELECT id,name,unit,quantity,unit_price FROM kitchen_items WHERE is_active=1 AND COALESCE(is_folder,0)=0');
+  const [items]=await conn.query("SELECT id,name,unit,quantity,unit_price FROM kitchen_items WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')='stocked'");
   const catalog=new Map(items.map(i=>[Number(i.id),i]));
   const demand=new Map(), missing=new Set();
   for (const [mi,meal] of meals.entries()) for(let day=0;day<7;day++) {
@@ -191,7 +161,7 @@ async function calculate(conn,inputs) {
     const key=extra.source_table+':'+extra.id;
     if(used.has(key)) throw Object.assign(Error('An extra item duplicates a planned item.'),{status:400});
     used.add(key);
-    const [[item]]=await conn.query(`SELECT id,name,unit,quantity,unit_price FROM \`${extra.source_table}\` WHERE id=? AND is_active=1 AND COALESCE(is_folder,0)=0 AND (?='kitchen_items' OR COALESCE(item_type,'stocked')='stocked')`,[extra.id,extra.source_table]);
+    const [[item]]=await conn.query(`SELECT id,name,unit,quantity,unit_price FROM \`${extra.source_table}\` WHERE id=? AND is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked') IN ('stocked','purchase_only')`,[extra.id]);
     if(!item) throw Object.assign(Error('An extra item is no longer available.'),{status:400});
     const buy=Number(extra.qty),price=extra.price==null?item.unit_price==null?null:Number(item.unit_price):Number(extra.price);
     lines.push({id:Number(item.id),source_table:extra.source_table,department:sources[extra.source_table],name:item.name,unit:item.unit,
@@ -437,7 +407,7 @@ router.post('/counts',async(req,res)=>{
   try {
     await conn.beginTransaction();const audit=[];
     for(const l of [...lines].sort((a,b)=>(a.source_table+':'+a.id).localeCompare(b.source_table+':'+b.id))) {
-      const [[item]]=await conn.query(`SELECT id,name,unit,quantity FROM \`${l.source_table}\` WHERE id=? AND is_active=1 AND COALESCE(is_folder,0)=0 FOR UPDATE`,[l.id]);
+      const [[item]]=await conn.query(`SELECT id,name,unit,quantity FROM \`${l.source_table}\` WHERE id=? AND is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')='stocked' FOR UPDATE`,[l.id]);
       if(!item || Math.abs(Number(item.quantity)-Number(l.previous))>0.00001) {
         await conn.rollback();return res.status(409).json({error:'Stock changed since the count screen opened. Reload and review before posting.'});
       }

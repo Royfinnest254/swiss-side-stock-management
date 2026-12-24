@@ -264,13 +264,14 @@ export default function Kitchen() {
 
   const getStatus = (item) => {
     if (item.quantity <= 0) return 'out';
-    if (item.reorder_level > 0 && item.quantity < item.reorder_level) return 'low';
+    if (Number(item.auto_reorder_enabled) === 1 && item.reorder_level > 0 && item.quantity < item.reorder_level) return 'low';
     return 'available';
   };
 
   const isBelowMinimum = (item) => (
     !item.is_folder &&
     (item.item_type || 'stocked') === 'stocked' &&
+    Number(item.auto_reorder_enabled) === 1 &&
     Number(item.reorder_level) > 0 &&
     Number(item.quantity) < Number(item.reorder_level)
   );

@@ -17,9 +17,6 @@ const ReportStat = ({ label, value, icon: ReportIcon, color, loading }) => (
     ) : (
       <div className="text-3xl font-black text-[#1A1A1A] tracking-tighter">{value}</div>
     )}
-    <div className="mt-4 h-1 w-full bg-[#F9FAFB] rounded-full overflow-hidden">
-      <div className="h-full bg-current opacity-20 w-3/4" style={{ color }} />
-    </div>
   </div>
 );
 
@@ -101,7 +98,7 @@ export default function Reports() {
           limit: '100',
           ...(reportDepartment === 'all' ? {} : { module: reportDepartment }),
         })}`),
-        api.get(`/reports/analytics?${new URLSearchParams(range)}`),
+        api.get(`/reports/analytics?${new URLSearchParams({ ...range, department: reportDepartment })}`),
         api.get(`/usage-tracking/report?${new URLSearchParams(range)}`)
       ]);
       setTransactions(Array.isArray(transRes) ? transRes : transRes.results || []);
@@ -127,7 +124,7 @@ export default function Reports() {
     setSubmitting(true);
     try {
       const range = getDateRange(reportPeriod);
-      await api.post('/reports/email', { email: targetEmail, period: reportPeriod, from: range.from, to: range.to, format: reportFormat });
+      await api.post('/reports/email', { email: targetEmail, period: reportPeriod, from: range.from, to: range.to, format: reportFormat, department: reportDepartment });
       toast.success('Report dispatched to ' + targetEmail);
       setEmailModalOpen(false);
       setTargetEmail('');
@@ -151,7 +148,7 @@ export default function Reports() {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-[#F3F4F6]">
         <div>
           <span className="text-[10px] font-black uppercase tracking-[0.4em] text-[#A0604E] block mb-2">Operational Analytics</span>
-          <h1 className="text-3xl font-black text-[#1A1A1A] tracking-tight uppercase">Operational Intelligence</h1>
+          <h1 className="text-3xl font-black text-[#1A1A1A] tracking-tight">Inventory reports</h1>
         </div>
         <div className="flex flex-wrap gap-3">
           <label className="sr-only" htmlFor="report-department">Choose report department</label>
@@ -182,7 +179,7 @@ export default function Reports() {
             <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500"><tr><th className="px-3 py-3">Date</th><th className="px-3 py-3">Tracker</th><th className="px-3 py-3">Category</th><th className="px-3 py-3">Location</th><th className="px-3 py-3">Reading / amount</th><th className="px-3 py-3">Usage since prior entry</th><th className="px-3 py-3">Note</th></tr></thead><tbody className="divide-y divide-slate-100">{usageEntries.map(row => <tr key={row.id}><td className="px-3 py-3">{new Date(`${row.recorded_on}T00:00:00`).toLocaleDateString()}</td><td className="px-3 py-3 font-semibold">{row.name}</td><td className="px-3 py-3">{row.category || '—'}</td><td className="px-3 py-3">{row.location || '—'}</td><td className="px-3 py-3">{Number(row.value).toLocaleString()} {row.unit}</td><td className="px-3 py-3">{row.usage == null ? '—' : `${Number(row.usage).toLocaleString()} ${row.unit}`}</td><td className="px-3 py-3 text-slate-500">{row.note || '—'}</td></tr>)}{usageEntries.length === 0 && <tr><td colSpan="7" className="px-3 py-8 text-center text-slate-400">No usage tracker entries in this period.</td></tr>}</tbody></table></div>
           </section>
           <div className="flex flex-wrap items-center gap-2" aria-label="Movement ledger period">
-            <span className="text-[10px] font-black uppercase tracking-[0.25em] text-[#9CA3AF] mr-2">Ledger period</span>
+            <span className="text-[10px] font-black uppercase tracking-[0.25em] text-[#9CA3AF] mr-2">Report period</span>
             {REPORT_PERIODS.map((period) => (
               <button
                 key={period.value}
@@ -196,7 +193,7 @@ export default function Reports() {
             ))}
           </div>
           <p className="text-xs text-[#6B7280] -mt-8">
-            Showing stock movement and request activity for {getDateRange(dateRange).from} through {getDateRange(dateRange).to}. Stock levels and low-stock alerts below show the current amounts.
+            Showing {reportDepartment === 'all' ? 'all department' : reportDepartment.replaceAll('_', ' ')} activity for {getDateRange(dateRange).from} through {getDateRange(dateRange).to}. Stock levels and low-stock alerts use the same department selection.
           </p>
           {error ? (
             <div className="bg-red-50 border border-red-200 rounded-[24px] p-8 text-center max-w-lg mx-auto">
@@ -215,7 +212,7 @@ export default function Reports() {
               {/* Analytics Metric Cards Grid */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 <ReportStat 
-                  label="Withdrawals"
+                  label="Withdrawal records"
                   value={(analytics?.stockTurnover ?? 0).toLocaleString()} 
                   icon={TrendingUp} 
                   color="#A0604E" 
@@ -266,7 +263,8 @@ export default function Reports() {
                               <th className="p-5 text-[10px] font-black uppercase tracking-wider text-[#9CA3AF]">Module</th>
                               <th className="p-5 text-[10px] font-black uppercase tracking-wider text-[#9CA3AF]">Item</th>
                               <th className="p-5 text-[10px] font-black uppercase tracking-wider text-[#9CA3AF]">Action</th>
-                              <th className="p-5 text-[10px] font-black uppercase tracking-wider text-[#9CA3AF]">Qty</th>
+                              <th className="p-5 text-[10px] font-black uppercase tracking-wider text-[#9CA3AF]">Quantity</th>
+                              <th className="p-5 text-[10px] font-black uppercase tracking-wider text-[#9CA3AF]">Detail</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -277,17 +275,18 @@ export default function Reports() {
                                 <td className="p-5"><span className="font-bold text-[#1A1A1A] uppercase tracking-tight">{t.item_name}</span></td>
                                 <td className="p-5">
                                   <span className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest ${
-                                    (t.action || t.type) === 'restock' ? 'bg-[#EAF3DE] text-[#3B6D11]' : 'bg-[#FCEBEB] text-[#A32D2D]'
+                                    (t.action || t.type) === 'restock' ? 'bg-[#EAF3DE] text-[#3B6D11]' : (t.action || t.type) === 'count adjustment' ? 'bg-[#F7EEE9] text-[#704538]' : 'bg-[#FCEBEB] text-[#A32D2D]'
                                   }`}>
                                     {t.action || t.type}
                                   </span>
                                 </td>
-                                <td className="p-5"><span className="font-black text-[#1A1A1A] tracking-tighter">{t.quantity}</span></td>
+                                <td className="p-5"><span className="font-black text-[#1A1A1A] tracking-tighter">{t.quantity}{t.unit ? ` ${t.unit}` : ''}</span></td>
+                                <td className="max-w-56 p-5 text-xs text-slate-500">{t.reason || '—'}</td>
                               </tr>
                             ))}
                             {transactions.length === 0 && (
                               <tr>
-                                <td colSpan={5} className="p-12 text-center text-slate-400 font-bold uppercase tracking-widest text-[10px]">No stock changes were recorded during this period.</td>
+                                <td colSpan={6} className="p-12 text-center text-slate-400 font-bold uppercase tracking-widest text-[10px]">No stock changes or count adjustments were recorded during this period.</td>
                               </tr>
                             )}
                           </tbody>
@@ -297,7 +296,7 @@ export default function Reports() {
                   </div>
                 </div>
 
-                <div className="space-y-6">
+                {reportDepartment === 'all' && <div className="space-y-6">
                   <h2 className="text-[11px] font-black uppercase tracking-[0.4em] text-[#9CA3AF]">Module Distribution</h2>
                   <div className="bg-white border border-[#F3F4F6] rounded-[32px] p-8 shadow-sm">
                     {loading ? (
@@ -320,7 +319,7 @@ export default function Reports() {
                       </div>
                     )}
                   </div>
-                </div>
+                </div>}
               </div>
             </>
           )}
