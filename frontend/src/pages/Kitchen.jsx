@@ -3,7 +3,6 @@ import api from '../lib/api';
 import toast from 'react-hot-toast';
 import Modal from '../components/Modal';
 import InventoryQuantityFields from '../components/InventoryQuantityFields';
-import InventoryBehaviorFields from '../components/InventoryBehaviorFields';
 import InformationalKgField from '../components/InformationalKgField';
 import StaffMemberInput, { getDefaultStaffMemberName } from '../components/StaffMemberInput';
 import StockHistoryModal from '../components/StockHistoryModal';
@@ -29,7 +28,6 @@ export default function Kitchen() {
   const [toDate, setToDate] = useState('');
 
   const [itemModal, setItemModal] = useState({ open: false, mode: 'add', data: null });
-  const [inventoryBehavior, setInventoryBehavior] = useState({ item_type: 'stocked', auto_reorder_enabled: false, reorder_target: '' });
   const [stockModal, setStockModal] = useState({ open: false, type: 'restock', data: null });
   const [historyItem, setHistoryItem] = useState(null);
   const [staffMemberName, setStaffMemberName] = useState(getDefaultStaffMemberName);
@@ -65,12 +63,6 @@ export default function Kitchen() {
   useEffect(() => {
     fetchData();
   }, [activeTab]);
-
-  useEffect(() => {
-    if (!itemModal.open) return;
-    const item = itemModal.data || {};
-    setInventoryBehavior({ item_type: item.item_type || 'stocked', auto_reorder_enabled: Number(item.auto_reorder_enabled) === 1, reorder_target: item.reorder_target ?? '' });
-  }, [itemModal.open, itemModal.data]);
 
   const fetchData = async () => {
     setLoading(true);
@@ -118,10 +110,11 @@ export default function Kitchen() {
     const payload = {
       name: itemForm.name,
       staff_member_name: staffMemberName.trim(),
-      quantity: itemForm.is_folder || inventoryBehavior.item_type === 'purchase_only' ? 0 : itemForm.quantity,
-      opened_quantity_remaining: itemForm.is_folder || inventoryBehavior.item_type === 'purchase_only' || itemForm.opened_quantity_remaining === '' || itemForm.opened_quantity_remaining == null ? null : Number(itemForm.opened_quantity_remaining),
+      item_type: 'stocked',
+      quantity: itemForm.is_folder ? 0 : itemForm.quantity,
+      opened_quantity_remaining: itemForm.is_folder || itemForm.opened_quantity_remaining === '' || itemForm.opened_quantity_remaining == null ? null : Number(itemForm.opened_quantity_remaining),
       unit: itemForm.is_folder ? 'folder' : itemForm.unit,
-      reorder_level: itemForm.is_folder || inventoryBehavior.item_type !== 'stocked' ? 0 : itemForm.reorder_level,
+      reorder_level: itemForm.is_folder ? 0 : itemForm.reorder_level,
       category: itemForm.category || 'Consumables',
       notes: itemForm.notes,
       is_folder: itemForm.is_folder ? 1 : 0,
@@ -140,7 +133,7 @@ export default function Kitchen() {
         await api.put(`/kitchen/items/${itemModal.data.id}`, payload);
         toast.success(itemForm.is_folder ? 'Group updated' : 'Item updated');
       }
-      if (!itemForm.is_folder && savedItemId) await api.put(`/reports/inventory-settings/kitchen_items/${savedItemId}`, { ...inventoryBehavior, reorder_level: payload.reorder_level });
+      if (!itemForm.is_folder && savedItemId) await api.put(`/reports/inventory-settings/kitchen_items/${savedItemId}`, { item_type: 'stocked', auto_reorder_enabled: false, reorder_level: payload.reorder_level });
       if (itemForm.is_folder) setInventoryView(payload.parent_id ? 'group_items' : 'browse');
       else if (payload.parent_id) setInventoryView('group_items');
       else if (payload.storage_area) {
@@ -707,7 +700,7 @@ export default function Kitchen() {
                   ))}
                   {transactions.length === 0 && (
                     <tr>
-                      <td colSpan="6" className="text-center py-8 text-[#9CA3AF] uppercase text-[10px] font-black tracking-widest">No recent transactions found.</td>
+                      <td colSpan="6" className="text-center py-8 text-[#9CA3AF] uppercase text-[10px] font-black tracking-widest">No recent stock changes found.</td>
                     </tr>
                   )}
                 </tbody>
@@ -867,7 +860,7 @@ export default function Kitchen() {
 
           <div className="space-y-4">
             <div className="space-y-1.5">
-              <label className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest ml-1">Transaction Quantity</label>
+              <label className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest ml-1">Amount of stock changed</label>
               <input type="number" step="0.001" className="input-field h-14 text-center text-xl font-black" value={stockQty} onChange={e => setStockQty(e.target.value)} required min="0.001" autoFocus />
             </div>
 
@@ -890,7 +883,7 @@ export default function Kitchen() {
 
             <div className="space-y-4">
               <div className="flex items-center justify-between px-1">
-                <label className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest">Transaction Date</label>
+                <label className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest">Date of stock change</label>
                 <label className="flex items-center gap-2 cursor-pointer select-none">
                   <input type="checkbox" className="rounded border-slate-300 text-[#A0604E] focus:ring-[#A0604E] h-3.5 w-3.5" checked={customDateEnabled} onChange={e => setCustomDateEnabled(e.target.checked)} />
                   <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider">Edit Date</span>
@@ -921,7 +914,6 @@ export default function Kitchen() {
 
       <Modal isOpen={itemModal.open} onClose={() => setItemModal({ ...itemModal, open: false })} title={itemForm.is_folder ? (itemModal.mode === 'add' ? 'Create Kitchen Group' : 'Edit Kitchen Group') : (itemModal.mode === 'add' ? 'Add Kitchen Item' : 'Edit Kitchen Item')}>
         <form onSubmit={handleSaveItem} className="space-y-6">
-          {!itemForm.is_folder && <InventoryBehaviorFields menuDriven value={inventoryBehavior} onChange={setInventoryBehavior} reorderLevel={itemForm.reorder_level} onReorderLevelChange={value => setItemForm(prev => ({ ...prev, reorder_level: value }))} />}
           <div className="grid grid-cols-2 gap-6">
             {!itemForm.is_folder && <InformationalKgField value={itemForm.kg_on_hand} onChange={e => setItemForm(prev => ({ ...prev, kg_on_hand: e.target.value }))} />}
             <div className="space-y-1.5 col-span-2">
@@ -989,7 +981,7 @@ export default function Kitchen() {
                   <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Unit</label>
                   <input className="input-field" value={itemForm.unit} onChange={e => setItemForm({...itemForm, unit: e.target.value})} required placeholder="kg, liters, pcs" />
                 </div>
-                {inventoryBehavior.item_type !== 'purchase_only' && <InventoryQuantityFields
+                {!itemForm.is_folder && <InventoryQuantityFields
                   quantity={itemForm.quantity}
                   openedQuantityRemaining={itemForm.opened_quantity_remaining}
                   unit={itemForm.unit}

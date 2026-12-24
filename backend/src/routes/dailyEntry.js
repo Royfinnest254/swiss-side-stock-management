@@ -75,7 +75,7 @@ router.post('/purchases', async (req,res) => {
     const prepared=[];
     for(const l of [...lines].sort((a,b)=>(a.source_table+':'+a.id).localeCompare(b.source_table+':'+b.id))){
       const [[item]]=await conn.query('SELECT id,name,unit,unit_price,item_type FROM `'+l.source_table+'` WHERE id=? AND is_active=1 AND COALESCE(is_folder,0)=0 FOR UPDATE',[l.id]);
-      if(!item||item.item_type==='purchase_only'){await conn.rollback();return res.status(400).json({error:'An item is inactive or does not track stock.'});}
+      if(!item||(l.source_table!=='kitchen_items'&&item.item_type==='purchase_only')){await conn.rollback();return res.status(400).json({error:'An item is inactive or does not track stock.'});}
       const qty=Number(l.packs)*Number(l.size), price=Number(l.total)/qty;
       if(!Number.isFinite(qty)||qty>=1e9||price>=1e9){await conn.rollback();return res.status(400).json({error:'Quantity or price is too large.'});}
       const [history]=await conn.query("SELECT l.unit_price FROM inventory_receipt_lines l JOIN inventory_receipts r ON r.id=l.receipt_id WHERE l.source_table=? AND l.inventory_item_id=? AND r.status='posted' AND l.unit_price>0 ORDER BY r.purchase_date DESC,r.id DESC LIMIT 3",[l.source_table,l.id]);

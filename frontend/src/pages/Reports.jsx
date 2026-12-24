@@ -110,7 +110,7 @@ export default function Reports() {
     } catch (err) {
       console.error('[Fetch Analytics Error]', err);
       setError(true);
-      toast.error(err?.error || err?.message || 'Operational metrics synchronization failed');
+      toast.error(err?.error || err?.message || 'Could not load the report data');
     } finally {
       setLoading(false);
     }
@@ -178,7 +178,7 @@ export default function Reports() {
 
       <div className="space-y-12 animate-in fade-in duration-300">
           <section className="rounded-[24px] border border-[#F3F4F6] bg-white p-6 shadow-sm">
-            <div className="mb-4"><h2 className="text-base font-black uppercase text-[#1A1A1A]">Usage tracking activity</h2><p className="mt-1 text-xs text-slate-500">Dated readings and measured amounts in the selected report period. Inventory reorder remains separate.</p></div>
+            <div className="mb-4"><h2 className="text-base font-black uppercase text-[#1A1A1A]">Usage tracking activity</h2><p className="mt-1 text-xs text-slate-500">Dated readings and measured amounts in the selected report period. Low-stock alerts are shown separately.</p></div>
             <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500"><tr><th className="px-3 py-3">Date</th><th className="px-3 py-3">Tracker</th><th className="px-3 py-3">Category</th><th className="px-3 py-3">Location</th><th className="px-3 py-3">Reading / amount</th><th className="px-3 py-3">Usage since prior entry</th><th className="px-3 py-3">Note</th></tr></thead><tbody className="divide-y divide-slate-100">{usageEntries.map(row => <tr key={row.id}><td className="px-3 py-3">{new Date(`${row.recorded_on}T00:00:00`).toLocaleDateString()}</td><td className="px-3 py-3 font-semibold">{row.name}</td><td className="px-3 py-3">{row.category || '—'}</td><td className="px-3 py-3">{row.location || '—'}</td><td className="px-3 py-3">{Number(row.value).toLocaleString()} {row.unit}</td><td className="px-3 py-3">{row.usage == null ? '—' : `${Number(row.usage).toLocaleString()} ${row.unit}`}</td><td className="px-3 py-3 text-slate-500">{row.note || '—'}</td></tr>)}{usageEntries.length === 0 && <tr><td colSpan="7" className="px-3 py-8 text-center text-slate-400">No usage tracker entries in this period.</td></tr>}</tbody></table></div>
           </section>
           <div className="flex flex-wrap items-center gap-2" aria-label="Movement ledger period">
@@ -196,18 +196,18 @@ export default function Reports() {
             ))}
           </div>
           <p className="text-xs text-[#6B7280] -mt-8">
-            Showing stock movement and request activity for {getDateRange(dateRange).from} through {getDateRange(dateRange).to}. Stock levels and low-stock alerts below reflect the current inventory snapshot.
+            Showing stock movement and request activity for {getDateRange(dateRange).from} through {getDateRange(dateRange).to}. Stock levels and low-stock alerts below show the current amounts.
           </p>
           {error ? (
             <div className="bg-red-50 border border-red-200 rounded-[24px] p-8 text-center max-w-lg mx-auto">
               <Package className="mx-auto text-red-400 mb-4 animate-bounce" size={40} />
-              <h3 className="font-bold text-red-800 uppercase tracking-tight text-sm">Synchronization Interrupted</h3>
+              <h3 className="font-bold text-red-800 uppercase tracking-tight text-sm">Could not load the report</h3>
               <p className="text-red-600 text-xs mt-1">We were unable to aggregate operational metrics from the active department ledgers.</p>
               <button 
                 onClick={fetchData} 
                 className="mt-6 h-10 px-5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-black uppercase tracking-widest flex items-center gap-2 mx-auto transition-all"
               >
-                <RefreshCw size={14} /> Retry Synchronization
+                <RefreshCw size={14} /> Try loading again
               </button>
             </div>
           ) : (
@@ -287,7 +287,7 @@ export default function Reports() {
                             ))}
                             {transactions.length === 0 && (
                               <tr>
-                                <td colSpan={5} className="p-12 text-center text-slate-400 font-bold uppercase tracking-widest text-[10px]">No transaction history logged for this period.</td>
+                                <td colSpan={5} className="p-12 text-center text-slate-400 font-bold uppercase tracking-widest text-[10px]">No stock changes were recorded during this period.</td>
                               </tr>
                             )}
                           </tbody>

@@ -27,9 +27,8 @@ const Initialize = lazy(() => import('./pages/Initialize'));
 const Settings = lazy(() => import('./pages/Settings'));
 const UsageTracking = lazy(() => import('./pages/UsageTracking'));
 const DailyEntry = lazy(() => import('./pages/DailyEntry'));
-const KitchenPlanningPreview = lazy(() => import('./pages/KitchenPlanningPreview'));
 const KitchenPlanning = lazy(() => import('./pages/KitchenPlanning'));
-const SystemPreview = lazy(() => import('./pages/SystemPreview'));
+const SystemPreview = import.meta.env.DEV ? lazy(() => import('./pages/SystemPreview')) : null;
 
 // A sleek, premium loader component matching the terracotta branding
 function SuspenseFallback() {
@@ -73,10 +72,10 @@ export default function App() {
   return (
     <Suspense fallback={<SuspenseFallback />}>
       <Routes>
-        {import.meta.env.DEV && <Route path="/preview/kitchen-planning" element={<ErrorBoundary><KitchenPlanningPreview /></ErrorBoundary>} />}
+        {import.meta.env.DEV && <Route path="/preview/kitchen-planning" element={<ErrorBoundary><KitchenPlanning preview /></ErrorBoundary>} />}
         {import.meta.env.DEV && <Route path="/preview/weekly-shopping" element={<ErrorBoundary><KitchenPlanning preview /></ErrorBoundary>} />}
 
-        {import.meta.env.DEV && <Route path="/preview/system" element={<ErrorBoundary><SystemPreview /></ErrorBoundary>} />}
+        {import.meta.env.DEV && SystemPreview && <Route path="/preview/system" element={<ErrorBoundary><SystemPreview /></ErrorBoundary>} />}
         <Route path="/login" element={<Login />} />
         <Route path="/initialize" element={<Initialize />} />
         <Route path="/reset-password" element={<ResetPassword />} />

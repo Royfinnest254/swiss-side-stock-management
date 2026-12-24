@@ -1,4 +1,5 @@
 const PDFDocument = require('pdfkit');
+const path = require('path');
 
 function generateActivityPDFBuffer(rows, range, generatedAt, requester, period, department = null) {
   const clean = value => String(value ?? '—').replace(/[^\x20-\x7E]/g, '').trim() || '—';
@@ -19,11 +20,14 @@ function generateActivityPDFBuffer(rows, range, generatedAt, requester, period, 
       doc.on('error', reject);
 
       const left = 40, width = 515, pageBottom = 748;
-      const colors = { ink: '#20252B', muted: '#69727D', brand: '#A0604E', line: '#E4E7EB' };
+      const colors = { ink: '#20252B', muted: '#69727D', brand: '#A0604E', brown: '#704538', cream: '#F7EEE9', line: '#E4E7EB' };
       function pageHeader(first = false) {
-        doc.rect(left, 40, width, 4).fill(colors.brand);
-        doc.fillColor(colors.ink).font('Helvetica-Bold').fontSize(first ? 15 : 10)
-          .text('SWISS SIDE TRAINING CAMP', left, first ? 58 : 53, { width: 300 });
+        try { doc.image(path.join(__dirname, '../logo.jpg'), left, first ? 42 : 27, { fit: first ? [52, 52] : [38, 38] }); }
+        catch { doc.fillColor(colors.brand).font('Helvetica-Bold').fontSize(11).text('SWISS SIDE', left, first ? 52 : 39); }
+        doc.fillColor(colors.brown).font('Helvetica-Bold').fontSize(first ? 15 : 10)
+          .text('THE SWISS SIDE', first ? 105 : 90, first ? 49 : 37, { width: 300 });
+        doc.fillColor(colors.muted).font('Helvetica').fontSize(7.5)
+          .text('TRAINING CAMP  ·  STOCK & KITCHEN', first ? 105 : 90, first ? 69 : 51, { width: 300 });
         if (!first) {
           doc.fillColor(colors.muted).font('Helvetica').fontSize(8)
           .text(department ? `${department.toUpperCase()} REPORT` : 'INVENTORY ACTIVITY STATEMENT', 345, 55, { width: 210, align: 'right' });
@@ -31,18 +35,18 @@ function generateActivityPDFBuffer(rows, range, generatedAt, requester, period, 
         }
       }
       pageHeader(true);
-      doc.fillColor(colors.brand).font('Helvetica-Bold').fontSize(9).text(department ? `${department.toUpperCase()} REPORT` : 'INVENTORY ACTIVITY STATEMENT', left, 81);
-      doc.fillColor(colors.ink).font('Helvetica-Bold').fontSize(21).text(periodLabel(period), left, 101);
-      doc.fillColor(colors.muted).font('Helvetica').fontSize(10).text(`${range.from} to ${range.to}`, left, 130);
+      doc.fillColor(colors.brand).font('Helvetica-Bold').fontSize(9).text(department ? `${department.toUpperCase()} REPORT` : 'STOCK ACTIVITY REPORT', left, 106);
+      doc.fillColor(colors.ink).font('Helvetica-Bold').fontSize(21).text(periodLabel(period), left, 126);
+      doc.fillColor(colors.muted).font('Helvetica').fontSize(10).text(`${range.from} to ${range.to}`, left, 155);
 
-      doc.roundedRect(left, 158, width, 62, 7).fill('#F7F5F3');
-      doc.fillColor(colors.muted).font('Helvetica').fontSize(8).text('REQUESTED BY', left + 14, 171);
-      doc.fillColor(colors.ink).font('Helvetica-Bold').fontSize(10).text(clean(requester), left + 14, 185, { width: 240 });
-      doc.fillColor(colors.muted).font('Helvetica').fontSize(8).text('GENERATED', left + 290, 171);
+      doc.roundedRect(left, 180, width, 62, 7).fill(colors.cream);
+      doc.fillColor(colors.muted).font('Helvetica').fontSize(8).text('PREPARED FOR', left + 14, 193);
+      doc.fillColor(colors.ink).font('Helvetica-Bold').fontSize(10).text(clean(requester), left + 14, 207, { width: 240 });
+      doc.fillColor(colors.muted).font('Helvetica').fontSize(8).text('CREATED', left + 290, 193);
       doc.fillColor(colors.ink).font('Helvetica-Bold').fontSize(10)
-        .text(`${generatedAt}  |  ${departments.length} departments`, left + 290, 185, { width: 210 });
+        .text(`${generatedAt}  |  ${departments.length} departments`, left + 290, 207, { width: 210 });
 
-      const cardY = 235, cardWidth = 163;
+      const cardY = 257, cardWidth = 163;
       [['TOTAL ACTIVITY', rows.length], ['WITHDRAWALS', withdrawals], ['RESTOCKS', restocks]].forEach(([label, value], index) => {
         const x = left + index * (cardWidth + 13);
         doc.roundedRect(x, cardY, cardWidth, 64, 7).lineWidth(0.7).strokeColor(colors.line).stroke();
@@ -50,7 +54,7 @@ function generateActivityPDFBuffer(rows, range, generatedAt, requester, period, 
         doc.fillColor(colors.ink).font('Helvetica-Bold').fontSize(20).text(String(value), x + 12, cardY + 29);
       });
 
-      let y = 328;
+      let y = 350;
       doc.fillColor(colors.ink).font('Helvetica-Bold').fontSize(12).text('Activity details', left, y);
       y += 23;
       const columns = [

@@ -228,7 +228,7 @@ export default function RecycleBin() {
           <div className="flex items-center gap-3 p-4 bg-slate-50 rounded-2xl border border-slate-100">
             <AlertCircle className="text-warning" size={16} />
             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-relaxed">
-              Warning: Transaction history for this item will start fresh from the point of restoration.
+              Warning: The change history for this item will start over after you restore it.
             </p>
           </div>
 

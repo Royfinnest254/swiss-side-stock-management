@@ -70,7 +70,7 @@ export default function StockHistoryModal({ isOpen, item, endpoint, onClose }) {
           <label className="flex flex-col gap-1 text-[10px] font-black uppercase tracking-widest text-[#9CA3AF]">
             Action
             <select className="h-10 rounded-lg border-0 bg-white text-xs" value={action} onChange={event => setAction(event.target.value)}>
-              <option value="">All movements</option>
+              <option value="">All changes</option>
               <option value="restock">Restock</option>
               <option value="withdraw">Withdraw</option>
               <option value="edited">Modified</option>
@@ -79,7 +79,7 @@ export default function StockHistoryModal({ isOpen, item, endpoint, onClose }) {
           </label>
           <button type="button" onClick={loadHistory} disabled={loading} className="ml-auto flex h-10 items-center gap-2 rounded-xl bg-[#1A1A1A] px-4 text-[10px] font-black uppercase tracking-widest text-white disabled:opacity-50">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Filter size={14} />}
-            Apply filters
+            Show results
           </button>
         </div>
 
@@ -88,11 +88,11 @@ export default function StockHistoryModal({ isOpen, item, endpoint, onClose }) {
             <thead className="sticky top-0 bg-[#F9FAFB] text-[10px] font-black uppercase tracking-wider text-[#9CA3AF]">
               <tr>
                 <th className="px-4 py-3">Date</th>
-                <th className="px-4 py-3">Action</th>
+                <th className="px-4 py-3">What changed</th>
                 <th className="px-4 py-3">Quantity</th>
                 <th className="px-4 py-3">Reason</th>
                 <th className="px-4 py-3">Staff member</th>
-                <th className="px-4 py-3">Account</th>
+                <th className="px-4 py-3">Recorded by</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F3F4F6]">
@@ -107,7 +107,7 @@ export default function StockHistoryModal({ isOpen, item, endpoint, onClose }) {
                 </tr>
               ))}
               {!loading && rows.length === 0 && (
-                <tr><td colSpan="6" className="px-4 py-12 text-center text-[#9CA3AF]"><History size={24} className="mx-auto mb-2 opacity-50" />No stock movements found for this item and date range.</td></tr>
+                <tr><td colSpan="6" className="px-4 py-12 text-center text-[#9CA3AF]"><History size={24} className="mx-auto mb-2 opacity-50" />No stock changes found for this item and date range.</td></tr>
               )}
             </tbody>
           </table>
