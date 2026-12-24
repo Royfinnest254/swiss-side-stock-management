@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LayoutDashboard, TrendingDown, Wrench, ClipboardList, ArrowUpRight, ArrowDownRight, Package, AlertTriangle, History, CheckCircle2, ChevronRight, Loader2, Search, X } from 'lucide-react';
-import api from '../lib/api';
+import api, { getApiErrorMessage } from '../lib/api';
 import toast from 'react-hot-toast';
 
 const StatCard = ({ label, value, description, color, loading }) => (
@@ -68,6 +68,7 @@ export default function Dashboard() {
   const [inventorySearchError, setInventorySearchError] = useState(false);
   const [planning, setPlanning] = useState(null);
   const [planningError, setPlanningError] = useState(false);
+  const [loadErrors, setLoadErrors] = useState([]);
   const [data, setData] = useState({
     stock: { total: 0, low_stock: 0 },
     maintenance: { pending: 0 },
@@ -80,32 +81,33 @@ export default function Dashboard() {
   });
 
   const fetchData = async () => {
-    try {
-      setLoading(true);
-      api.get('/kitchen-planning/summary').then(p=>{setPlanning(p);setPlanningError(false);}).catch(()=>setPlanningError(true));
-      const [summary, metrics, lowStock, maintenance, needs] = await Promise.all([
-        api.get('/dashboard'),
-        api.get('/dashboard/metrics'),
-        api.get('/reports/low-stock'),
-        api.get('/reports/maintenance'),
-        api.get('/needs?status=pending')
-      ]);
-
-      setData({
-        stock: summary.stock || { total: 0, low_stock: 0 },
-        maintenance: summary.maintenance || { pending: 0 },
-        needs: summary.requests?.pending || 0,
-        metrics,
-        lowStockItems: lowStock || [],
-        recentTransactions: summary.recentTransactions || [],
-        pendingMaintenance: (maintenance || []).filter(m => m.status === 'pending').slice(0, 5),
-        openNeeds: (needs || []).slice(0, 5)
-      });
-    } catch {
-      toast.error('Could not refresh the dashboard.');
-    } finally {
-      setLoading(false);
-    }
+    setLoading(true);
+    api.get('/kitchen-planning/summary').then(p=>{setPlanning(p);setPlanningError(false);}).catch(()=>setPlanningError(true));
+    const labels = ['dashboard summary', 'department metrics', 'low-stock alerts', 'maintenance', 'requests'];
+    const results = await Promise.allSettled([
+      api.get('/dashboard'),
+      api.get('/dashboard/metrics'),
+      api.get('/reports/low-stock'),
+      api.get('/reports/maintenance'),
+      api.get('/needs?status=pending')
+    ]);
+    const [summaryResult, metricsResult, lowStockResult, maintenanceResult, needsResult] = results;
+    const errors = results.flatMap((result, index) => result.status === 'rejected'
+      ? [`${labels[index]}: ${getApiErrorMessage(result.reason, 'could not load')}`]
+      : []);
+    setLoadErrors(errors);
+    if (errors.length) toast.error('Some dashboard sections could not load. See the message on the page.');
+    setData(current => ({
+      stock: summaryResult.status === 'fulfilled' ? summaryResult.value.stock || { total: 0, low_stock: 0 } : current.stock,
+      maintenance: summaryResult.status === 'fulfilled' ? summaryResult.value.maintenance || { pending: 0 } : current.maintenance,
+      needs: summaryResult.status === 'fulfilled' ? summaryResult.value.requests?.pending || 0 : current.needs,
+      metrics: metricsResult.status === 'fulfilled' ? metricsResult.value : current.metrics,
+      lowStockItems: lowStockResult.status === 'fulfilled' ? lowStockResult.value || [] : current.lowStockItems,
+      recentTransactions: summaryResult.status === 'fulfilled' ? summaryResult.value.recentTransactions || [] : current.recentTransactions,
+      pendingMaintenance: maintenanceResult.status === 'fulfilled' ? (maintenanceResult.value || []).filter(m => m.status === 'pending').slice(0, 5) : current.pendingMaintenance,
+      openNeeds: needsResult.status === 'fulfilled' ? (needsResult.value || []).slice(0, 5) : current.openNeeds
+    }));
+    setLoading(false);
   };
 
   useEffect(() => {
@@ -156,6 +158,10 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-10 max-w-[1400px] mx-auto pb-10">
+      {loadErrors.length > 0 && <section role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+        <h2 className="font-bold">Some dashboard information did not load</h2>
+        <ul className="mt-2 list-inside list-disc space-y-1">{loadErrors.map(message => <li key={message}>{message}</li>)}</ul>
+      </section>}
       <section className="bg-white rounded-2xl border border-[#F3F4F6] shadow-sm p-5 md:p-6">
         <div className="mb-4">
           <h2 className="text-[11px] font-black uppercase tracking-[0.3em] text-[#9CA3AF]">Search stock</h2>
