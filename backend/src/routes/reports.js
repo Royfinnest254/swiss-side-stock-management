@@ -425,19 +425,40 @@ router.get('/movements', async (req, res) => {
 router.get('/low-stock', async (req, res) => {
   try {
     const [lowStock] = await pool.query(`
-      SELECT name, 'Kitchen' as module, quantity, unit, reorder_level FROM kitchen_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
+      SELECT CONVERT(name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS name,
+        CONVERT('Kitchen' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS module,
+        quantity, CONVERT(unit USING utf8mb4) COLLATE utf8mb4_unicode_ci AS unit, reorder_level
+      FROM kitchen_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Spa', quantity, unit, reorder_level FROM spa_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
+      SELECT CONVERT(name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+        CONVERT('Spa' USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+        quantity, CONVERT(unit USING utf8mb4) COLLATE utf8mb4_unicode_ci, reorder_level
+      FROM spa_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Shop', quantity, unit, reorder_level FROM shop_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
+      SELECT CONVERT(name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+        CONVERT('Shop' USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+        quantity, CONVERT(unit USING utf8mb4) COLLATE utf8mb4_unicode_ci, reorder_level
+      FROM shop_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Gym', quantity, unit, reorder_level FROM gym_inventory WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
+      SELECT CONVERT(name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+        CONVERT('Gym' USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+        quantity, CONVERT(unit USING utf8mb4) COLLATE utf8mb4_unicode_ci, reorder_level
+      FROM gym_inventory WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Supplies', quantity, unit, reorder_level FROM supplies_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
+      SELECT CONVERT(name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+        CONVERT('Supplies' USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+        quantity, CONVERT(unit USING utf8mb4) COLLATE utf8mb4_unicode_ci, reorder_level
+      FROM supplies_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Laundry', quantity, unit, reorder_level FROM laundry_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
+      SELECT CONVERT(name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+        CONVERT('Laundry' USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+        quantity, CONVERT(unit USING utf8mb4) COLLATE utf8mb4_unicode_ci, reorder_level
+      FROM laundry_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'General Supplies', quantity, unit, reorder_level FROM general_supplies WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
+      SELECT CONVERT(name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+        CONVERT('General Supplies' USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+        quantity, CONVERT(unit USING utf8mb4) COLLATE utf8mb4_unicode_ci, reorder_level
+      FROM general_supplies WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       ORDER BY module, name
     `);
     res.json(lowStock);
