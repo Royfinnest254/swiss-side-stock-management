@@ -69,21 +69,25 @@ router.get('/menu-pdf',async(req,res)=>{
     res.setHeader('Content-Type','application/pdf');res.setHeader('Content-Disposition','attachment; filename="Swiss_Side_Menu.pdf"');pdf.pipe(res);
     const starts=doc.menuDates?.[name]||'date not assigned',generated=new Date().toLocaleDateString('en-GB');
     pdfBrand(pdf,'Weekly menu · '+name,['Week starts '+starts,'7 days','Prepared '+generated]);
-    const columns=3,gap=12,cardWidth=(511-gap*(columns-1))/columns,cardTop=194,cardHeight=178;
+    // Two wider day cards per row give menu text enough width and vertical room.
+    const columns=2,gap=14,cardWidth=(511-gap)/columns,cardTop=194,cardHeight=250,rowGap=14;
+    let pageDay=0;
     for(let day=0;day<7;day++){
-      const col=day%columns,row=Math.floor(day/columns),x=42+col*(cardWidth+gap),y=cardTop+row*(cardHeight+gap);
-      if(y+cardHeight>pdf.page.height-40){pdf.addPage();pdfBrand(pdf,'Weekly menu · '+name,['Week starts '+starts,'Continued'],true);}
+      if(pageDay===4){pdf.addPage();pdfBrand(pdf,'Weekly menu · '+name,['Week starts '+starts,'Continued'],true);pageDay=0;}
+      const col=pageDay%columns,row=Math.floor(pageDay/columns),x=42+col*(cardWidth+gap),y=cardTop+row*(cardHeight+rowGap);
       const top=y;
       pdf.roundedRect(x,top,cardWidth,cardHeight,8).lineWidth(0.8).fillAndStroke(pdfColors.paper,pdfColors.line);
-      pdf.fillColor(pdfColors.brown).font('Helvetica-Bold').fontSize(12).text(['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][day],x+12,top+12,{width:cardWidth-24});
-      let lineY=top+40;
+      const dayDate=starts==='date not assigned'?'':' · '+new Date(Date.parse(starts+'T12:00:00Z')+day*86400000).toLocaleDateString('en-GB');
+      pdf.fillColor(pdfColors.brown).font('Helvetica-Bold').fontSize(12).text(['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][day]+dayDate,x+12,top+12,{width:cardWidth-24,height:16,lineBreak:false,ellipsis:true});
+      let lineY=top+38;
       for(const meal of meals){
-        pdf.fillColor(pdfColors.brand).font('Helvetica-Bold').fontSize(8).text(meal.toUpperCase(),x+12,lineY,{width:cardWidth-24});
-        lineY+=13;
+        pdf.fillColor(pdfColors.brand).font('Helvetica-Bold').fontSize(8).text(meal.toUpperCase(),x+12,lineY,{width:cardWidth-24,height:10,lineBreak:false});
+        lineY+=12;
         const dishes=doc.menus[name][meal][day].filter(Boolean);
-        pdf.fillColor(pdfColors.ink).font('Helvetica').fontSize(9).text(dishes.length?dishes.join(', '):'—',x+12,lineY,{width:cardWidth-24,height:33,ellipsis:true});
-        lineY+=43;
+        pdf.fillColor(pdfColors.ink).font('Helvetica').fontSize(8.5).text(dishes.length?dishes.join(', '):'—',x+12,lineY,{width:cardWidth-24,height:48,ellipsis:true});
+        lineY+=62;
       }
+      pageDay++;
     }
     pdfFooters(pdf,generated);
     pdf.end();

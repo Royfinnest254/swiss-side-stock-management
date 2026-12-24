@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import liveApi, { getApiErrorMessage } from '../lib/api';
 import { previewApi } from '../lib/kitchenPlanningPreviewApi';
 import { downloadTemplate, readTemplate } from '../lib/excelTemplates';
+import DeleteConfirmModal from '../components/DeleteConfirmModal';
 
 const days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const meals=['Breakfast','Lunch','Dinner'];
@@ -30,6 +31,7 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
   const [sessions,setSessions]=useState([]);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
+  const [deleteTarget,setDeleteTarget]=useState(null);
   const [message,setMessage]=useState('');
   const [menu,setMenu]=useState('');
   const [newName,setNewName]=useState('');
@@ -194,13 +196,13 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
     catch(e){error(e);}finally{setBusy(false);}
   }
   async function deletePlan(p){
-    if(!window.confirm('Delete this weekly folder and its shopping list if nothing has been bought yet?'))return;
+    if(!p)return;
     setBusy(true);
     try{
       await api.delete('/kitchen-planning/plans/'+p.id);
       setPlans(a=>a.filter(x=>x.id!==p.id));
       if(planId===p.id){setPlanId(null);setSent(null);setResult(null);}
-      setMessage('Weekly folder deleted.');
+      setDeleteTarget(null);setMessage('Weekly folder and its unused draft list deleted.');
     }catch(e){error(e);}finally{setBusy(false);}
   }
   async function downloadPdf(path,name){
@@ -266,7 +268,7 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
     </section>}
     {!countsOnly&&tab==='Weekly shopping'&&!planId&&<section className={card}><h2 className="text-xl font-black">Weekly shopping folders</h2><p className="text-sm text-slate-600">Create one folder for each week. Open it to enter the menu, guest numbers, and shopping items. Saved folders stay here so you can return to them.</p>
       <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end"><Label name="New folder name"><input className={field} value={newFolderName} onChange={e=>setNewFolderName(e.target.value)} placeholder="For example, January week 1" onKeyDown={e=>{if(e.key==='Enter')createFolder();}}/></Label><button disabled={busy||!newFolderName.trim()} className={primary} onClick={createFolder}>Create folder</button></div>
-      <div className="divide-y rounded-xl border">{plans.length?plans.map(p=><div key={p.id} className="flex flex-wrap items-center justify-between gap-3 p-4"><div className="min-w-48 flex-1"><strong className="text-base">{p.name}</strong><p className="text-xs text-slate-500">{p.inputs?.starts_on||'Week not set'} · {p.snapshot?.draft?'In progress':money(p.snapshot?.total)} · {p.shopping_list_id?'Shopping list sent':'Not sent yet'}</p></div><button className={secondary} onClick={()=>resume(p)}>Open folder</button><button disabled={busy} className="text-sm font-bold text-red-700" onClick={()=>deletePlan(p)}>Delete</button></div>):<p className="p-4 text-sm text-slate-500">No weekly folders yet.</p>}</div>
+      <div className="divide-y rounded-xl border">{plans.length?plans.map(p=><div key={p.id} className="flex flex-wrap items-center justify-between gap-3 p-4"><div className="min-w-48 flex-1"><strong className="text-base">{p.name}</strong><p className="text-xs text-slate-500">{p.inputs?.starts_on||'Week not set'} · {p.snapshot?.draft?'In progress':money(p.snapshot?.total)} · {p.shopping_list_id?'Shopping list sent':'Not sent yet'}</p></div><button className={secondary} onClick={()=>resume(p)}>Open folder</button><button type="button" disabled={busy} className="inline-flex min-h-12 items-center justify-center rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-bold text-red-700 hover:bg-red-50 disabled:opacity-50" onClick={()=>setDeleteTarget(p)}>Delete</button></div>):<p className="p-4 text-sm text-slate-500">No weekly folders yet.</p>}</div>
     </section>}
     {!countsOnly&&tab==='Weekly shopping'&&!!planId&&<section className="space-y-4">
       <div className={card}><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-[#A0604E]">Weekly folder</p><h2 className="text-xl font-black">{name}</h2></div><button className={secondary} disabled={busy} onClick={backToFolders}>All folders</button></div>
@@ -300,7 +302,7 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
       <p className="text-xs text-slate-500">Edit the amount to buy or the price, then update the estimate. Stock and prices are checked again when you save.</p>
       {needsCalc&&<button className={primary} disabled={busy} onClick={calculate}>Update estimate</button>}
       <div className="flex flex-wrap items-start gap-2"><details className="min-w-40"><summary className={primary+' cursor-pointer list-none'}>Download ▾</summary><div className="mt-2 grid min-w-40 rounded-xl border border-[#E7D9D1] bg-white p-1 shadow-sm"><button type="button" className="min-h-12 rounded-lg px-4 py-3 text-left text-sm font-bold text-[#704538] hover:bg-[#FFF8F3]" onClick={downloadEstimatePdf}>Download PDF</button><button type="button" className="min-h-12 rounded-lg px-4 py-3 text-left text-sm font-bold text-[#704538] hover:bg-[#FFF8F3]" onClick={()=>downloadTemplate('Swiss-Side-shopping-list',{title:name,details:['Week: '+start+' to '+plus(start,6),'Expected guests: '+guestCount+' each day'],headers:['Department','Item','Unit','Amount to buy','Price (KES)','Line total (KES)'],rows:result.lines.map(l=>[l.department,l.name,l.unit,quantity(l.buy),l.price,l.cost]),widths:[24,36,16,20,20,20],instructions:['Reviewed copy of this weekly shopping estimate.','The working shopping list is in Needs after you send it there.']})}>Download Excel</button></div></details>
-      {!sent&&<><button disabled={busy||needsCalc} className={secondary} onClick={()=>savePlan()}>Save estimate</button><label className="flex gap-2 text-sm"><input type="checkbox" disabled={needsCalc} checked={ready} onChange={e=>setReady(e.target.checked)}/> I checked this list</label><button disabled={busy||needsCalc||!ready||result.incomplete} className={primary} onClick={()=>savePlan(true)}>Send shopping list to Needs</button></>}
+      {!sent&&<><button disabled={busy||needsCalc} className={secondary} onClick={()=>savePlan()}>Save estimate</button><label className="flex gap-2 text-sm"><input type="checkbox" disabled={needsCalc} checked={ready} onChange={e=>setReady(e.target.checked)}/> I checked this list</label><button disabled={busy||needsCalc||!ready||result.incomplete} className={primary} onClick={()=>savePlan(true)}>Create shopping list in Needs</button><p className="w-full text-xs text-slate-500">Copies the reviewed items, amounts, and prices to Needs as a draft shopping list. It does not change stock.</p></>}
       {sent&&(preview?<span className="text-sm font-bold">Sample list sent to preview Needs · #{sent}</span>:<Link className={primary} to={"/needs?list="+sent}>Open Needs · #{sent}</Link>)}</div></div>}
     </section>}
     {tab==='Stock counts'&&<section className={card}><h2 className="text-xl font-black">Physical stock counts</h2>
@@ -320,5 +322,6 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
       {printKind==='count'&&<><h1>Physical stock count</h1><div className="print-meta">Count date: {countDate} &nbsp; · &nbsp; Department: {department} &nbsp; · &nbsp; Reference: {countLabel} &nbsp; · &nbsp; Prepared: {new Date().toLocaleDateString('en-GB')}</div><table><thead><tr><th>Department</th><th>Item</th><th>Unit</th><th>Current stock</th><th>Counted stock</th></tr></thead><tbody>{visible.map(i=><tr key={countKey(i)}><td>{i.department}</td><td>{i.name}</td><td>{i.unit}</td><td>{i.quantity}</td><td>________________</td></tr>)}</tbody></table></>}
       {printKind==='budget'&&result&&<><h1>Weekly shopping estimate</h1><div className="print-meta">Folder: {name} &nbsp; · &nbsp; Menu: {menu} &nbsp; · &nbsp; Week: {start} to {plus(start,6)} &nbsp; · &nbsp; Guests: {guestCount} each day &nbsp; · &nbsp; Prepared: {new Date().toLocaleDateString('en-GB')}</div>{result.incomplete&&<p style={{color:'#A0604E',fontWeight:'bold'}}>Needs review: check recipes and prices marked in the app.</p>}<table><thead><tr><th>Department</th><th>Item</th><th>Amount to buy</th><th>Price each</th><th>Line total</th></tr></thead><tbody>{result.lines.map(l=><tr key={itemKey(l)}><td>{l.department}</td><td>{l.name}</td><td>{quantity(l.buy)} {l.unit}</td><td>{l.price==null?'Price needed':money(l.price)}</td><td>{l.cost==null?'—':money(l.cost)}</td></tr>)}</tbody></table><div className="print-total">Estimated total: {money(result.total)}</div></>}
     </div>,document.body)}
+    <DeleteConfirmModal isOpen={!!deleteTarget} title={deleteTarget?'Delete “'+deleteTarget.name+'”?':'Delete weekly folder'} loading={busy} onClose={()=>{if(!busy)setDeleteTarget(null);}} onConfirm={()=>deletePlan(deleteTarget)} />
   </main>;
 }
