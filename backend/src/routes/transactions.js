@@ -54,6 +54,10 @@ router.post('/withdraw', requireAuth, requireStaff, async (req, res) => {
       await conn.rollback();
       return res.status(404).json({ error: 'Item not found.' });
     }
+    if ((item.item_type || 'stocked') !== 'stocked') {
+      await conn.rollback();
+      return res.status(400).json({ error: 'This item does not keep a stock balance.' });
+    }
     if (item.quantity < quantity) {
       await conn.rollback();
       return res.status(400).json({ error: `Insufficient stock. Only ${item.quantity} ${item.unit} available.` });
@@ -100,6 +104,11 @@ router.post('/restock', requireAuth, requireStaff, async (req, res) => {
       await conn.rollback();
       conn.release();
       return res.status(404).json({ error: 'Item not found.' });
+    }
+    if ((item.item_type || 'stocked') !== 'stocked') {
+      await conn.rollback();
+      conn.release();
+      return res.status(400).json({ error: 'This item does not keep a stock balance.' });
     }
 
     await conn.query(`UPDATE ${table} SET quantity = quantity + ? WHERE id = ?`, [quantity, itemId]);

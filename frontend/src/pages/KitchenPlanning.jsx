@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import liveApi, { getApiErrorMessage } from '../lib/api';
 import { previewApi } from '../lib/kitchenPlanningPreviewApi';
-import { downloadTemplate, readTemplate } from '../lib/excelTemplates';
+import { downloadTemplate } from '../lib/excelTemplates';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
 
 const days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
@@ -59,8 +58,6 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
   const [countLabel,setCountLabel]=useState('Friday stock count');
   const [department,setDepartment]=useState('All departments');
   const [counts,setCounts]=useState({});
-  const [countImport,setCountImport]=useState(null);
-  const [printKind,setPrintKind]=useState('');
   const [ready,setReady]=useState(false);
   const error=e=>setMessage(getApiErrorMessage(e,'The request could not be completed.'));
   async function reload() {
@@ -164,7 +161,7 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
   const allDishes=[...new Set(Object.values(doc.menus).flatMap(m=>meals.flatMap(x=>m[x].flat())))].filter(Boolean).sort();
   const recipeDishes=[...new Set([...allDishes,...Object.keys(doc.recipes)])].sort();
   const shownRecipes=recipeDishes.filter(d=>d.toLowerCase().includes(dishSearch.trim().toLowerCase()));
-  const kitchen=items.filter(i=>i.department==='Kitchen');
+  const kitchen=items.filter(i=>i.department==='Kitchen'&&(i.item_type||'stocked')==='stocked');
   const departmentNames=[...new Set(items.map(i=>i.department).filter(d=>d&&d!=='Kitchen'))];
   const includedDepartments=['Kitchen',...selectedDepartments];
   function toggleDepartment(dept){
@@ -176,29 +173,15 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
   }
   const recipe=doc.recipes[dish]||{yield:1,approved:false,lines:[]};
   const updateRecipe=patch=>editDoc(d=>({...d,recipes:{...d.recipes,[dish]:{...recipe,...patch,approved:false}}}));
-  const visible=items.filter(i=>department==='All departments'||i.department===department);
+  const visible=items.filter(i=>(i.item_type||'stocked')==='stocked'&&(department==='All departments'||i.department===department));
   const countKey=i=>i.source_table+':'+i.id;
-  async function importCounts(file){
-    if(!file)return;
-    try{
-      const rows=await readTemplate(file);
-      if(rows[0]?.join(',')!=='Department,Item_code,Item_name,Unit,Recorded_stock,Counted_stock')throw Error('Use the downloaded stock count Excel sheet.');
-      const parsed=rows.slice(1).filter(r=>r[5]!=='').map(r=>{
-        const item=items.find(i=>i.department===r[0]&&String(i.id)===r[1]&&i.name===r[2]);
-        if(!item||item.unit!==r[3]||!Number.isFinite(Number(r[5]))||Number(r[5])<0)throw Error('Check the department, item code, unit and counted amount.');
-        return {item,actual:Number(r[5]),previous:Number(r[4])};
-      });
-      if(!parsed.length)throw Error('No actual counts found.');setCountImport(parsed);
-    }catch(e){setMessage(e.message);}
-  }
   async function postCounts() {
     if(dirty)return setMessage('Save your menu and recipe changes before saving counts.');
-    const lines=countImport ? countImport.map(({item,actual,previous})=>({source_table:item.source_table,id:item.id,actual,previous})):
-      visible.filter(i=>counts[countKey(i)]!==undefined&&counts[countKey(i)]!=='').map(i=>({source_table:i.source_table,id:i.id,actual:Number(counts[countKey(i)]),previous:Number(i.quantity)}));
+    const lines=visible.filter(i=>counts[countKey(i)]!==undefined&&counts[countKey(i)]!=='').map(i=>({source_table:i.source_table,id:i.id,actual:Number(counts[countKey(i)]),previous:Number(i.quantity)}));
     if(!lines.length)return setMessage('Enter at least one actual count.');
     if(!window.confirm('Post '+lines.length+' physical counts to live stock?'))return;
     setBusy(true);
-    try{await api.post('/kitchen-planning/counts',{date:countDate,label:countLabel,lines});setCounts({});setCountImport(null);await reload();setMessage('Stock count saved.');}
+    try{await api.post('/kitchen-planning/counts',{date:countDate,label:countLabel,lines});setCounts({});await reload();setMessage('Stock count saved.');}
     catch(e){error(e);}finally{setBusy(false);}
   }
   async function deletePlan(p){
@@ -221,7 +204,6 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
     const id=sent?planId:await savePlan(false);
     if(id)await downloadPdf('plans/'+id+'/pdf','Swiss-Side-weekly-shopping-'+id);
   }
-  function print(kind){setPrintKind(kind);setTimeout(()=>window.print(),100);}
   const menuData=doc.menus[menu];
   const editInput=fn=>{fn();setPlanDirty(true);invalidate();};
   const itemKey=i=>i.source_table+':'+i.id;
@@ -314,20 +296,13 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
     {tab==='Stock counts'&&<section className={card}><h2 className="text-xl font-black">Physical stock counts</h2>
       <div className="grid gap-3 md:grid-cols-3"><Label name="Count date"><input type="date" className={field} value={countDate} onChange={e=>setCountDate(e.target.value)}/></Label>
       <Label name="Reference"><input className={field} value={countLabel} onChange={e=>setCountLabel(e.target.value)}/></Label>
-      <Label name="Department"><select className={field} value={department} onChange={e=>{setDepartment(e.target.value);setCountImport(null);}}>{['All departments',...new Set(items.map(i=>i.department))].map(d=><option key={d}>{d}</option>)}</select></Label></div>
+      <Label name="Department"><select className={field} value={department} onChange={e=>setDepartment(e.target.value)}>{['All departments',...new Set(items.filter(i=>(i.item_type||'stocked')==='stocked').map(i=>i.department))].map(d=><option key={d}>{d}</option>)}</select></Label></div>
       <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th>Item</th><th>Recorded</th><th>Actual</th></tr></thead><tbody>{visible.map(i=><tr key={countKey(i)} className="border-t"><td className="p-2">{i.department} · {i.name} ({i.unit})</td><td>{i.quantity}</td><td><input className="w-24 rounded border p-2" type="number" min="0" step="any" placeholder="Blank" value={counts[countKey(i)]??''} onChange={e=>setCounts(c=>({...c,[countKey(i)]:e.target.value}))}/></td></tr>)}</tbody></table></div>
-      <div className="flex flex-wrap gap-2"><button className={secondary} onClick={()=>print('count')}>Print count sheet</button><button className={secondary} onClick={()=>downloadPdf('count-pdf?department='+encodeURIComponent(department),'Swiss-Side-count')}>Download count PDF</button><button className={secondary} onClick={()=>downloadTemplate('stock-count',{title:'Physical stock count',details:['Count date: '+countDate,'Department: '+department,'Reference: '+countLabel],headers:['Department','Item code','Item name','Unit','Recorded stock','Counted stock'],rows:visible.map(i=>[i.department,i.id,i.name,i.unit,i.quantity,'']),editable:[5],widths:[24,16,36,16,20,20],instructions:['Enter the amount you counted in Counted stock. Enter 0 if the item is empty.','Leave items you did not count blank. Check the amounts before saving.']})}>Download count Excel</button></div>
-      <Label name="Choose your completed Excel sheet"><input type="file" accept=".xlsx,.csv" onChange={e=>importCounts(e.target.files[0])}/></Label>
-      {countImport&&<div><strong>Imported counts for review</strong>{countImport.map((r,i)=><p key={i}>{r.item.name} · {r.previous} → {r.actual} {r.item.unit}</p>)}<button className={secondary} onClick={()=>setCountImport(null)}>Discard import</button></div>}
+      <p className="text-sm text-slate-600">Enter the physical amount you counted. Leave an item blank if you did not count it.</p>
       <button disabled={busy} className={primary} onClick={postCounts}>Check & save counts</button>
       <details><summary className="cursor-pointer font-bold">Count history</summary>{sessions.map(s=><p key={s.id}>{s.counted_on} · {s.reference_label} · {s.lines?.length} items</p>)}</details>
     </section>}
     </>}
-    {printKind&&createPortal(<div className="kitchen-print"><style>{'@media screen {.kitchen-print{display:none}} @media print {body>*:not(.kitchen-print){display:none!important}.kitchen-print{display:block!important;color:#25201d;font:10pt Arial;margin:0}.kitchen-print .print-brand{display:flex;align-items:center;gap:14px;border-bottom:3px solid #A0604E;padding-bottom:12px}.kitchen-print .print-logo{width:54px;height:54px;object-fit:cover;border-radius:6px}.kitchen-print .print-meta{background:#F7EEE9;border-radius:8px;padding:10px 12px;margin:14px 0}.kitchen-print table{width:100%;border-collapse:collapse;margin-top:12px}.kitchen-print th{background:#704538;color:#fff;text-align:left;padding:8px}.kitchen-print td{padding:7px;border-bottom:1px solid #E7D9D1}.kitchen-print tr:nth-child(even) td{background:#FFF8F3}.kitchen-print tr{break-inside:avoid}.kitchen-print .print-total{background:#F3EAE4;color:#704538;border-radius:8px;padding:12px;font-size:15pt;font-weight:bold;margin-top:14px}}'}</style>
-      <header className="print-brand"><img className="print-logo" src="/logo.png" alt="The Swiss Side logo"/><div><strong style={{fontSize:'17pt',color:'#704538'}}>THE SWISS SIDE</strong><div style={{fontSize:'8pt',letterSpacing:'1.5px'}}>TRAINING CAMP · STOCK & KITCHEN</div></div></header>
-      {printKind==='count'&&<><h1>Physical stock count</h1><div className="print-meta">Count date: {countDate} &nbsp; · &nbsp; Department: {department} &nbsp; · &nbsp; Reference: {countLabel} &nbsp; · &nbsp; Prepared: {new Date().toLocaleDateString('en-GB')}</div><table><thead><tr><th>Department</th><th>Item</th><th>Unit</th><th>Current stock</th><th>Counted stock</th></tr></thead><tbody>{visible.map(i=><tr key={countKey(i)}><td>{i.department}</td><td>{i.name}</td><td>{i.unit}</td><td>{i.quantity}</td><td>________________</td></tr>)}</tbody></table></>}
-      {printKind==='budget'&&result&&<><h1>Weekly shopping estimate</h1><div className="print-meta">Folder: {name} &nbsp; · &nbsp; Menu: {menu} &nbsp; · &nbsp; Week: {start} to {plus(start,6)} &nbsp; · &nbsp; Guests: {guestCount} each day &nbsp; · &nbsp; Prepared: {new Date().toLocaleDateString('en-GB')}</div>{result.incomplete&&<p style={{color:'#A0604E',fontWeight:'bold'}}>Needs review: check recipes and prices marked in the app.</p>}<table><thead><tr><th>Department</th><th>Item</th><th>Amount to buy</th><th>Price each</th><th>Line total</th></tr></thead><tbody>{result.lines.map(l=><tr key={itemKey(l)}><td>{l.department}</td><td>{l.name}</td><td>{quantity(l.buy)} {l.unit}</td><td>{l.price==null?'Price needed':money(l.price)}</td><td>{l.cost==null?'—':money(l.cost)}</td></tr>)}</tbody></table><div className="print-total">Estimated total: {money(result.total)}</div></>}
-    </div>,document.body)}
     <DeleteConfirmModal isOpen={!!deleteTarget} title={deleteTarget?'Delete “'+deleteTarget.name+'”?':'Delete weekly folder'} loading={busy} onClose={()=>{if(!busy)setDeleteTarget(null);}} onConfirm={()=>deletePlan(deleteTarget)} />
   </main>;
 }

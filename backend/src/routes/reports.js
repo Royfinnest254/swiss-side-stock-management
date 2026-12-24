@@ -61,7 +61,8 @@ async function getActivityRows(range) {
       CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS item_name,
       CONVERT(COALESCE(t.unit, i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS unit,
       CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci AS action, t.quantity, t.transaction_date,
-      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS action_by
+      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS action_by,
+      CONVERT(COALESCE(t.reason,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS reason
     FROM kitchen_transactions t JOIN kitchen_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
     WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
     UNION ALL
@@ -69,7 +70,8 @@ async function getActivityRows(range) {
       CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
       CONVERT(COALESCE(t.unit, i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
       CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci, t.quantity, t.transaction_date,
-      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci
+      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(COALESCE(t.reason,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci
     FROM spa_transactions t JOIN spa_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
     WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
     UNION ALL
@@ -77,7 +79,8 @@ async function getActivityRows(range) {
       CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
       CONVERT(COALESCE(t.unit, i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
       CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci, t.quantity, t.transaction_date,
-      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci
+      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(COALESCE(t.reason,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci
     FROM shop_transactions t JOIN shop_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
     WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
     UNION ALL
@@ -85,7 +88,8 @@ async function getActivityRows(range) {
       CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
       CONVERT(COALESCE(t.unit, i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
       CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci, t.quantity, t.transaction_date,
-      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci
+      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(COALESCE(t.reason,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci
     FROM gym_transactions t JOIN gym_inventory i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
     WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
     UNION ALL
@@ -93,7 +97,8 @@ async function getActivityRows(range) {
       CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
       CONVERT(COALESCE(t.unit, i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
       CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci, t.quantity, t.transaction_date,
-      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci
+      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(COALESCE(t.reason,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci
     FROM supplies_transactions t JOIN supplies_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
     WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
     UNION ALL
@@ -101,7 +106,8 @@ async function getActivityRows(range) {
       CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
       CONVERT(COALESCE(t.unit, i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
       CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci, t.quantity, t.transaction_date,
-      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci
+      CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(COALESCE(t.reason,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci
     FROM laundry_transactions t JOIN laundry_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
     WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
     UNION ALL
@@ -109,13 +115,32 @@ async function getActivityRows(range) {
       CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
       CONVERT(COALESCE(t.unit, i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
       CONVERT(CASE WHEN t.type = 'RESTOCK' THEN 'restock' WHEN t.type = 'WITHDRAWAL' THEN 'withdraw' ELSE 'edited' END USING utf8mb4) COLLATE utf8mb4_unicode_ci,
-      t.quantity, t.created_at, CONVERT(COALESCE(u.display_name, u.email) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+      t.quantity, t.created_at, CONVERT(COALESCE(u.display_name, u.email) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+      CONVERT(COALESCE(t.notes,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci
     FROM transactions t JOIN general_supplies i ON t.item_id = i.id
     LEFT JOIN users u ON t.recorded_by_user_id = u.id
     WHERE t.item_source = 'general_supplies' AND t.created_at >= ? AND t.created_at < DATE_ADD(?, INTERVAL 1 DAY)
     ORDER BY transaction_date DESC
   `, Array(7).fill([range.from, range.to]).flat());
-  return rows;
+  const departmentByTable = {
+    kitchen_items: 'Kitchen', spa_items: 'Spa', shop_items: 'Shop', gym_inventory: 'Gym',
+    supplies_items: 'Supplies', laundry_items: 'Laundry', general_supplies: 'General Supplies'
+  };
+  const [sessions] = await pool.query(`SELECT s.counted_on,s.reference_label,s.lines,COALESCE(u.display_name,u.email) AS action_by
+    FROM stock_count_sessions s LEFT JOIN users u ON u.id=s.created_by
+    WHERE s.counted_on>=? AND s.counted_on<=? ORDER BY s.counted_on DESC,s.id DESC`, [range.from, range.to]);
+  const countRows = sessions.flatMap(session => {
+    let lines = [];
+    try { lines = Array.isArray(session.lines) ? session.lines : JSON.parse(session.lines || '[]'); } catch { lines = []; }
+    return lines.filter(line => departmentByTable[line.source_table]).map(line => ({
+      module: departmentByTable[line.source_table], item_name: line.name, unit: line.unit,
+      action: 'count adjustment', quantity: Number(line.actual) - Number(line.previous),
+      transaction_date: session.counted_on, action_by: session.action_by || '—',
+      reason: `${session.reference_label}: ${line.previous} to ${line.actual}`,
+      previous_quantity: Number(line.previous), actual_quantity: Number(line.actual)
+    }));
+  });
+  return [...rows, ...countRows].sort((a, b) => new Date(b.transaction_date) - new Date(a.transaction_date));
 }
 
 function parseListQuantity(value) {
@@ -151,10 +176,13 @@ router.put('/inventory-settings/:sourceTable/:itemId', async (req, res) => {
   if (enabled && (item_type !== 'stocked' || !Number.isFinite(minimum) || minimum <= 0 || !Number.isFinite(target) || target <= minimum)) {
     return res.status(400).json({ error: 'Automatic reorder needs a positive minimum and a target greater than that minimum.' });
   }
+  const effectiveEnabled = enabled && item_type === 'stocked';
+  const effectiveMinimum = item_type === 'stocked' && Number.isFinite(minimum) ? minimum : 0;
+  const effectiveTarget = item_type === 'stocked' ? target : null;
   try {
     const [result] = await pool.query(
       `UPDATE \`${sourceTable}\` SET item_type = ?, auto_reorder_enabled = ?, reorder_level = ?, reorder_target = ? WHERE id = ? AND is_active = 1 AND is_folder = 0`,
-      [item_type, enabled ? 1 : 0, Number.isFinite(minimum) ? minimum : 0, target, Number(itemId)]
+      [item_type, effectiveEnabled ? 1 : 0, effectiveMinimum, effectiveTarget, Number(itemId)]
     );
     if (!result.affectedRows) return res.status(404).json({ error: 'Active inventory item not found.' });
     res.json({ success: true });
@@ -170,7 +198,7 @@ router.get('/statement-download', async (req, res) => {
     const period = req.query.period || 'all';
     const reportRange = resolveReportRange(period, req.query.from, req.query.to);
     if (!reportRange) return res.status(400).json({ error: 'Invalid report period or date range.' });
-    const dateStr = new Date().toLocaleDateString('en-GB'); // DD/MM/YYYY
+    const dateStr = new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Nairobi' });
     const requesterName = req.user.display_name || 'Administrator';
 
     const departmentMap = { kitchen: 'Kitchen', spa: 'Spa', shop: 'Shop', gym: 'Gym', supplies: 'Supplies', laundry: 'Laundry', general_supplies: 'General Supplies' };
@@ -225,109 +253,38 @@ router.get('/analytics', async (req, res) => {
     if (!isValidReportRange(from, to)) {
       return res.status(400).json({ error: 'Valid from and to dates are required.' });
     }
-    const [kitchenTx, spaTx, shopTx, gymTx, suppliesTx, laundryTx, lowStockCountRes, fulfilledRes, distributionRes] = await Promise.all([
-      pool.query(`
-        SELECT 
-          COALESCE(SUM(CASE WHEN action = 'withdraw' THEN 1 ELSE 0 END), 0) as withdrawal_tx_count,
-          COALESCE(SUM(CASE WHEN action = 'restock' THEN 1 ELSE 0 END), 0) as restock_tx_count
-        FROM kitchen_transactions 
-        WHERE transaction_date >= ? AND transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
-      `, [from, to]),
-      pool.query(`
-        SELECT 
-          COALESCE(SUM(CASE WHEN action = 'withdraw' THEN 1 ELSE 0 END), 0) as withdrawal_tx_count,
-          COALESCE(SUM(CASE WHEN action = 'restock' THEN 1 ELSE 0 END), 0) as restock_tx_count
-        FROM spa_transactions 
-        WHERE transaction_date >= ? AND transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
-      `, [from, to]),
-      pool.query(`
-        SELECT 
-          COALESCE(SUM(CASE WHEN action = 'withdraw' THEN 1 ELSE 0 END), 0) as withdrawal_tx_count,
-          COALESCE(SUM(CASE WHEN action = 'restock' THEN 1 ELSE 0 END), 0) as restock_tx_count
-        FROM shop_transactions 
-        WHERE transaction_date >= ? AND transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
-      `, [from, to]),
-      pool.query(`
-        SELECT 
-          COALESCE(SUM(CASE WHEN action = 'withdraw' THEN 1 ELSE 0 END), 0) as withdrawal_tx_count,
-          COALESCE(SUM(CASE WHEN action = 'restock' THEN 1 ELSE 0 END), 0) as restock_tx_count
-        FROM gym_transactions 
-        WHERE transaction_date >= ? AND transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
-      `, [from, to]),
-      pool.query(`
-        SELECT 
-          COALESCE(SUM(CASE WHEN action = 'withdraw' THEN 1 ELSE 0 END), 0) as withdrawal_tx_count,
-          COALESCE(SUM(CASE WHEN action = 'restock' THEN 1 ELSE 0 END), 0) as restock_tx_count
-        FROM supplies_transactions 
-        WHERE transaction_date >= ? AND transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
-      `, [from, to]),
-      pool.query(`
-        SELECT 
-          COALESCE(SUM(CASE WHEN action = 'withdraw' THEN 1 ELSE 0 END), 0) as withdrawal_tx_count,
-          COALESCE(SUM(CASE WHEN action = 'restock' THEN 1 ELSE 0 END), 0) as restock_tx_count
-        FROM laundry_transactions 
-        WHERE transaction_date >= ? AND transaction_date < DATE_ADD(?, INTERVAL 1 DAY)
-      `, [from, to]),
-      pool.query(`
-        SELECT COUNT(*) as count FROM (
-          SELECT id FROM kitchen_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
-          UNION ALL
-          SELECT id FROM spa_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
-          UNION ALL
-          SELECT id FROM shop_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
-          UNION ALL
-          SELECT id FROM gym_inventory WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
-          UNION ALL
-          SELECT id FROM supplies_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
-          UNION ALL
-          SELECT id FROM laundry_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
-        ) combined
-      `),
-      pool.query(`
-        SELECT COUNT(*) as count FROM needs 
-        WHERE status = 'fulfilled' AND is_active = 1 
-          AND resolved_at >= ? AND resolved_at < DATE_ADD(?, INTERVAL 1 DAY)
-      `, [from, to]),
-      pool.query(`
-        SELECT 'Kitchen' as module, COUNT(*) as count FROM kitchen_items WHERE is_active = 1 AND is_folder = 0
-        UNION ALL
-        SELECT 'Spa', COUNT(*) FROM spa_items WHERE is_active = 1 AND is_folder = 0
-        UNION ALL
-        SELECT 'Shop', COUNT(*) FROM shop_items WHERE is_active = 1 AND is_folder = 0
-        UNION ALL
-        SELECT 'Gym', COUNT(*) FROM gym_inventory WHERE is_active = 1 AND is_folder = 0
-        UNION ALL
-        SELECT 'Supplies', COUNT(*) FROM supplies_items WHERE is_active = 1 AND is_folder = 0
-        UNION ALL
-        SELECT 'Laundry', COUNT(*) FROM laundry_items WHERE is_active = 1 AND is_folder = 0
-      `)
-    ]);
-
-    const totalWithdrawalTransactions =
-      parseInt(kitchenTx[0][0].withdrawal_tx_count || 0) +
-      parseInt(spaTx[0][0].withdrawal_tx_count || 0) +
-      parseInt(shopTx[0][0].withdrawal_tx_count || 0) +
-      parseInt(gymTx[0][0].withdrawal_tx_count || 0) +
-      parseInt(suppliesTx[0][0].withdrawal_tx_count || 0) +
-      parseInt(laundryTx[0][0].withdrawal_tx_count || 0);
-
-    const totalRestockTransactions =
-      parseInt(kitchenTx[0][0].restock_tx_count || 0) +
-      parseInt(spaTx[0][0].restock_tx_count || 0) +
-      parseInt(shopTx[0][0].restock_tx_count || 0) +
-      parseInt(gymTx[0][0].restock_tx_count || 0) +
-      parseInt(suppliesTx[0][0].restock_tx_count || 0) +
-      parseInt(laundryTx[0][0].restock_tx_count || 0);
+    const departmentNames = {
+      kitchen: 'Kitchen', spa: 'Spa', shop: 'Shop', gym: 'Gym',
+      supplies: 'Supplies', laundry: 'Laundry', general_supplies: 'General Supplies'
+    };
+    const departmentKey = String(req.query.department || 'all').toLowerCase();
+    if (departmentKey !== 'all' && !departmentNames[departmentKey]) return res.status(400).json({ error: 'Choose a valid department.' });
+    const selectedDepartment = departmentNames[departmentKey] || null;
+    const activity = (await getActivityRows({ from, to })).filter(row => !selectedDepartment || row.module === selectedDepartment);
+    const totalWithdrawalTransactions = activity.filter(row => row.action === 'withdraw').length;
+    const totalRestockTransactions = activity.filter(row => row.action === 'restock').length;
+    const selectedSources = [
+      ['kitchen_items', 'Kitchen'], ['spa_items', 'Spa'], ['shop_items', 'Shop'],
+      ['gym_inventory', 'Gym'], ['supplies_items', 'Supplies'], ['laundry_items', 'Laundry'],
+      ['general_supplies', 'General Supplies']
+    ].filter(([, department]) => !selectedDepartment || department === selectedDepartment);
+    const lowStockSql = selectedSources.map(([table]) =>
+      `SELECT id FROM \`${table}\` WHERE is_folder=0 AND is_active=1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity<reorder_level AND reorder_level>0`
+    ).join(' UNION ALL ');
+    const [lowStockRows] = await pool.query(`SELECT COUNT(*) AS count FROM (${lowStockSql}) low_items`);
+    const [fulfilledRows] = await pool.query(
+      `SELECT COUNT(*) AS count FROM needs WHERE status='fulfilled' AND is_active=1 AND resolved_at>=? AND resolved_at<DATE_ADD(?,INTERVAL 1 DAY)${selectedDepartment ? ' AND department=?' : ''}`,
+      selectedDepartment ? [from, to, selectedDepartment] : [from, to]
+    );
+    const distributionSql = selectedSources.map(([table, department]) =>
+      `SELECT '${department}' AS module,COUNT(*) AS count FROM \`${table}\` WHERE is_active=1 AND is_folder=0 AND COALESCE(item_type,'stocked') IN ('stocked','purchase_only','tracked')`
+    ).join(' UNION ALL ');
+    const [distributionRows] = await pool.query(distributionSql);
     const totalMovementTransactions = totalWithdrawalTransactions + totalRestockTransactions;
     const movementRate = totalMovementTransactions === 0 ? 0 : Math.round((totalWithdrawalTransactions / totalMovementTransactions) * 1000) / 10;
-
-    const itemsBelowThreshold = parseInt(lowStockCountRes[0][0].count || 0);
-    const fulfilledRequests = parseInt(fulfilledRes[0][0].count || 0);
-
-    const moduleDistribution = distributionRes[0].map(row => ({
-      module: row.module,
-      count: parseInt(row.count || 0)
-    }));
+    const itemsBelowThreshold = Number(lowStockRows[0]?.count || 0);
+    const fulfilledRequests = Number(fulfilledRows[0]?.count || 0);
+    const moduleDistribution = distributionRows.map(row => ({ module: row.module, count: Number(row.count || 0) }));
 
     res.json({
       stockTurnover: totalWithdrawalTransactions,
@@ -360,7 +317,9 @@ router.get('/movements', async (req, res) => {
       query: `SELECT CONVERT('Kitchen' USING utf8mb4) COLLATE utf8mb4_unicode_ci as module,
                 CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci as item_name,
                 CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci as action, t.quantity, t.transaction_date,
-                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by
+                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by,
+                CONVERT(COALESCE(t.unit,i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci as unit,
+                CONVERT(COALESCE(t.reason,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci as reason
               FROM kitchen_transactions t JOIN kitchen_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
               WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)`
     },
@@ -369,7 +328,9 @@ router.get('/movements', async (req, res) => {
       query: `SELECT CONVERT('Spa' USING utf8mb4) COLLATE utf8mb4_unicode_ci as module,
                 CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci as item_name,
                 CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci as action, t.quantity, t.transaction_date,
-                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by
+                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by,
+                CONVERT(COALESCE(t.unit,i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci as unit,
+                CONVERT(COALESCE(t.reason,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci as reason
               FROM spa_transactions t JOIN spa_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
               WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)`
     },
@@ -378,7 +339,9 @@ router.get('/movements', async (req, res) => {
       query: `SELECT CONVERT('Shop' USING utf8mb4) COLLATE utf8mb4_unicode_ci as module,
                 CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci as item_name,
                 CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci as action, t.quantity, t.transaction_date,
-                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by
+                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by,
+                CONVERT(COALESCE(t.unit,i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci as unit,
+                CONVERT(COALESCE(t.reason,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci as reason
               FROM shop_transactions t JOIN shop_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
               WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)`
     },
@@ -387,7 +350,9 @@ router.get('/movements', async (req, res) => {
       query: `SELECT CONVERT('Gym' USING utf8mb4) COLLATE utf8mb4_unicode_ci as module,
                 CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci as item_name,
                 CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci as action, t.quantity, t.transaction_date,
-                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by
+                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by,
+                CONVERT(COALESCE(t.unit,i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci as unit,
+                CONVERT(COALESCE(t.reason,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci as reason
               FROM gym_transactions t JOIN gym_inventory i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
               WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)`
     },
@@ -396,7 +361,9 @@ router.get('/movements', async (req, res) => {
       query: `SELECT CONVERT('Supplies' USING utf8mb4) COLLATE utf8mb4_unicode_ci as module,
                 CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci as item_name,
                 CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci as action, t.quantity, t.transaction_date,
-                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by
+                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by,
+                CONVERT(COALESCE(t.unit,i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci as unit,
+                CONVERT(COALESCE(t.reason,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci as reason
               FROM supplies_transactions t JOIN supplies_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
               WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)`
     },
@@ -405,7 +372,9 @@ router.get('/movements', async (req, res) => {
       query: `SELECT CONVERT('Laundry' USING utf8mb4) COLLATE utf8mb4_unicode_ci as module,
                 CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci as item_name,
                 CONVERT(t.action USING utf8mb4) COLLATE utf8mb4_unicode_ci as action, t.quantity, t.transaction_date,
-                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by
+                CONVERT(u.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by,
+                CONVERT(COALESCE(t.unit,i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci as unit,
+                CONVERT(COALESCE(t.reason,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci as reason
               FROM laundry_transactions t JOIN laundry_items i ON t.item_id = i.id LEFT JOIN users u ON t.action_by = u.id
               WHERE t.transaction_date >= ? AND t.transaction_date < DATE_ADD(?, INTERVAL 1 DAY)`
     },
@@ -415,7 +384,9 @@ router.get('/movements', async (req, res) => {
                 CONVERT(i.name USING utf8mb4) COLLATE utf8mb4_unicode_ci as item_name,
                 CONVERT(CASE WHEN t.type = 'RESTOCK' THEN 'restock' WHEN t.type = 'WITHDRAWAL' THEN 'withdraw' ELSE 'edited' END USING utf8mb4) COLLATE utf8mb4_unicode_ci as action,
                 t.quantity, t.created_at as transaction_date,
-                CONVERT(COALESCE(u.display_name, u.email) USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by
+                CONVERT(COALESCE(u.display_name, u.email) USING utf8mb4) COLLATE utf8mb4_unicode_ci as action_by,
+                CONVERT(COALESCE(t.unit,i.unit) USING utf8mb4) COLLATE utf8mb4_unicode_ci as unit,
+                CONVERT(COALESCE(t.notes,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci as reason
               FROM transactions t JOIN general_supplies i ON t.item_id = i.id LEFT JOIN users u ON t.recorded_by_user_id = u.id
               WHERE t.item_source = 'general_supplies' AND t.created_at >= ? AND t.created_at < DATE_ADD(?, INTERVAL 1 DAY)`
     }
@@ -441,7 +412,10 @@ router.get('/movements', async (req, res) => {
     params.push(limit, offset);
 
     const [movements] = await pool.query(fullSql, params);
-    res.json(movements);
+    const countActivity = (await getActivityRows({ from, to }))
+      .filter(row => row.action === 'count adjustment' && (!module || row.module === moduleMap[module.trim().toLowerCase()]?.moduleName));
+    const combined = [...movements, ...countActivity].sort((a, b) => new Date(b.transaction_date) - new Date(a.transaction_date));
+    res.json(combined.slice(0, limit));
   } catch (err) {
     console.error('[Get Movements Error]', err);
     res.status(500).json({ error: 'Server error.' });
@@ -451,17 +425,19 @@ router.get('/movements', async (req, res) => {
 router.get('/low-stock', async (req, res) => {
   try {
     const [lowStock] = await pool.query(`
-      SELECT name, 'Kitchen' as module, quantity, unit, reorder_level FROM kitchen_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
+      SELECT name, 'Kitchen' as module, quantity, unit, reorder_level FROM kitchen_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Spa', quantity, unit, reorder_level FROM spa_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
+      SELECT name, 'Spa', quantity, unit, reorder_level FROM spa_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Shop', quantity, unit, reorder_level FROM shop_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
+      SELECT name, 'Shop', quantity, unit, reorder_level FROM shop_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Gym', quantity, unit, reorder_level FROM gym_inventory WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
+      SELECT name, 'Gym', quantity, unit, reorder_level FROM gym_inventory WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Supplies', quantity, unit, reorder_level FROM supplies_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
+      SELECT name, 'Supplies', quantity, unit, reorder_level FROM supplies_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Laundry', quantity, unit, reorder_level FROM laundry_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
+      SELECT name, 'Laundry', quantity, unit, reorder_level FROM laundry_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
+      UNION ALL
+      SELECT name, 'General Supplies', quantity, unit, reorder_level FROM general_supplies WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       ORDER BY module, name
     `);
     res.json(lowStock);
@@ -535,7 +511,11 @@ router.get('/maintenance', async (req, res) => {
 router.post('/email', async (req, res) => {
   const { email, format } = req.body;
   const period = req.body.period || '7d';
-    const reportRange = resolveReportRange(period, req.body.from, req.body.to);
+  const reportRange = resolveReportRange(period, req.body.from, req.body.to);
+  const departments = { kitchen: 'Kitchen', spa: 'Spa', shop: 'Shop', gym: 'Gym', supplies: 'Supplies', laundry: 'Laundry', general_supplies: 'General Supplies' };
+  const departmentKey = String(req.body.department || 'all').toLowerCase();
+  if (departmentKey !== 'all' && !departments[departmentKey]) return res.status(400).json({ error: 'Choose a valid department.' });
+  const selectedDepartment = departments[departmentKey] || null;
   if (!email) {
     return res.status(400).json({ error: 'Email address is required.' });
   }
@@ -549,39 +529,45 @@ router.post('/email', async (req, res) => {
     const requesterName = req.user.display_name || 'Administrator';
 
     // Fetch zero stock items
-    const [zeroStock] = await pool.query(`
-      SELECT name, 'Kitchen' as module, unit FROM kitchen_items WHERE is_folder = 0 AND quantity = 0 AND is_active = 1
+    const [zeroStockRows] = await pool.query(`
+      SELECT name, 'Kitchen' as module, unit FROM kitchen_items WHERE is_folder = 0 AND quantity = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked'
       UNION ALL
-      SELECT name, 'Spa', unit FROM spa_items WHERE is_folder = 0 AND quantity = 0 AND is_active = 1
+      SELECT name, 'Spa', unit FROM spa_items WHERE is_folder = 0 AND quantity = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked'
       UNION ALL
-      SELECT name, 'Shop', unit FROM shop_items WHERE is_folder = 0 AND quantity = 0 AND is_active = 1
+      SELECT name, 'Shop', unit FROM shop_items WHERE is_folder = 0 AND quantity = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked'
       UNION ALL
-      SELECT name, 'Gym', unit FROM gym_inventory WHERE is_folder = 0 AND quantity = 0 AND is_active = 1
+      SELECT name, 'Gym', unit FROM gym_inventory WHERE is_folder = 0 AND quantity = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked'
       UNION ALL
-      SELECT name, 'Supplies', unit FROM supplies_items WHERE is_folder = 0 AND quantity = 0 AND is_active = 1
+      SELECT name, 'Supplies', unit FROM supplies_items WHERE is_folder = 0 AND quantity = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked'
       UNION ALL
-      SELECT name, 'Laundry', unit FROM laundry_items WHERE is_folder = 0 AND quantity = 0 AND is_active = 1
+      SELECT name, 'Laundry', unit FROM laundry_items WHERE is_folder = 0 AND quantity = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked'
+      UNION ALL
+      SELECT name, 'General Supplies', unit FROM general_supplies WHERE is_folder = 0 AND quantity = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked'
       ORDER BY name
     `);
+    const zeroStock = zeroStockRows.filter(row => !selectedDepartment || row.module === selectedDepartment);
 
     // Fetch low stock warnings (quantity < reorder_level AND reorder_level > 0 AND is_active = 1)
-    const [lowStock] = await pool.query(`
-      SELECT name, 'Kitchen' as module, quantity, unit, reorder_level FROM kitchen_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
+    const [lowStockRows] = await pool.query(`
+      SELECT name, 'Kitchen' as module, quantity, unit, reorder_level FROM kitchen_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Spa', quantity, unit, reorder_level FROM spa_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
+      SELECT name, 'Spa', quantity, unit, reorder_level FROM spa_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Shop', quantity, unit, reorder_level FROM shop_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
+      SELECT name, 'Shop', quantity, unit, reorder_level FROM shop_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Gym', quantity, unit, reorder_level FROM gym_inventory WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
+      SELECT name, 'Gym', quantity, unit, reorder_level FROM gym_inventory WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Supplies', quantity, unit, reorder_level FROM supplies_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
+      SELECT name, 'Supplies', quantity, unit, reorder_level FROM supplies_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       UNION ALL
-      SELECT name, 'Laundry', quantity, unit, reorder_level FROM laundry_items WHERE is_folder = 0 AND quantity < reorder_level AND reorder_level > 0 AND is_active = 1
+      SELECT name, 'Laundry', quantity, unit, reorder_level FROM laundry_items WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
+      UNION ALL
+      SELECT name, 'General Supplies', quantity, unit, reorder_level FROM general_supplies WHERE is_folder = 0 AND is_active = 1 AND COALESCE(item_type,'stocked')='stocked' AND auto_reorder_enabled=1 AND quantity < reorder_level AND reorder_level > 0
       ORDER BY name
     `);
+    const lowStock = lowStockRows.filter(row => !selectedDepartment || row.module === selectedDepartment);
 
     // Fetch pending maintenance sorted by days_open DESC (TASK 2 Swaps m.issue -> m.description and DATEDIFF)
-    const [pendingMaint] = await pool.query(`
+    const [pendingMaintRows] = await pool.query(`
       SELECT 'Kitchen' as module, m.description, m.status,
              i.name as item, DATEDIFF(NOW(), m.created_at) as days_open
       FROM kitchen_maintenance m
@@ -601,64 +587,29 @@ router.post('/email', async (req, res) => {
       WHERE m.status = 'pending'
       ORDER BY days_open DESC
     `);
+    const pendingMaint = pendingMaintRows.filter(row => !selectedDepartment || row.module === selectedDepartment);
 
     const [needsRes] = await pool.query(`
-      SELECT status, COALESCE(urgency, 'Medium') as urgency, COALESCE(item, '') as item, COALESCE(estimated_price, 0) as estimated_price, COALESCE(currency, 'KSH') as currency, created_at
+      SELECT status, department, COALESCE(urgency, 'Medium') as urgency, COALESCE(item, '') as item, COALESCE(estimated_price, 0) as estimated_price, COALESCE(currency, 'KSH') as currency, created_at
       FROM needs
-      WHERE is_active = 1 AND status IN ('pending', 'approved', 'ordered')
+      WHERE is_active = 1 AND status IN ('pending', 'approved', 'ordered')${selectedDepartment ? ' AND department=?' : ''}
       ORDER BY
         CASE COALESCE(urgency, 'Medium') WHEN 'High' THEN 1 WHEN 'Medium' THEN 2 ELSE 3 END,
         created_at ASC
-    `);
+    `, selectedDepartment ? [selectedDepartment] : []);
 
     const pendingCount = needsRes.filter(n => (n.status || '').toLowerCase() === 'pending').length;
     const approvedCount = needsRes.filter(n => (n.status || '').toLowerCase() === 'approved').length;
     const orderedCount = needsRes.filter(n => (n.status || '').toLowerCase() === 'ordered').length;
     const highUrgencyNeeds = needsRes.filter(n => (n.urgency || '').toLowerCase() === 'high' || (n.urgency || '').toLowerCase() === 'critical');
 
-    const activityEndExclusive = new Date(`${reportRange.to}T00:00:00Z`);
-    activityEndExclusive.setUTCDate(activityEndExclusive.getUTCDate() + 1);
-    const activityEnd = activityEndExclusive.toISOString().slice(0, 10);
-
-    // Count transaction activity inside the selected inclusive date range.
-    const [movementSummary] = await pool.query(`
-      SELECT 'Kitchen' as module, 
-        COALESCE(SUM(CASE WHEN action = 'withdraw' THEN 1 ELSE 0 END), 0) as withdrawals,
-        COALESCE(SUM(CASE WHEN action = 'restock' THEN 1 ELSE 0 END), 0) as restocks
-      FROM kitchen_transactions 
-      WHERE transaction_date >= ? AND transaction_date < ?
-      UNION ALL
-      SELECT 'Spa', 
-        COALESCE(SUM(CASE WHEN action = 'withdraw' THEN 1 ELSE 0 END), 0) as withdrawals,
-        COALESCE(SUM(CASE WHEN action = 'restock' THEN 1 ELSE 0 END), 0) as restocks
-      FROM spa_transactions 
-      WHERE transaction_date >= ? AND transaction_date < ?
-      UNION ALL
-      SELECT 'Shop', 
-        COALESCE(SUM(CASE WHEN action = 'withdraw' THEN 1 ELSE 0 END), 0) as withdrawals,
-        COALESCE(SUM(CASE WHEN action = 'restock' THEN 1 ELSE 0 END), 0) as restocks
-      FROM shop_transactions 
-      WHERE transaction_date >= ? AND transaction_date < ?
-      UNION ALL
-      SELECT 'Gym', 
-        COALESCE(SUM(CASE WHEN action = 'withdraw' THEN 1 ELSE 0 END), 0) as withdrawals,
-        COALESCE(SUM(CASE WHEN action = 'restock' THEN 1 ELSE 0 END), 0) as restocks
-      FROM gym_transactions 
-      WHERE transaction_date >= ? AND transaction_date < ?
-      UNION ALL
-      SELECT 'Supplies', 
-        COALESCE(SUM(CASE WHEN action = 'withdraw' THEN 1 ELSE 0 END), 0) as withdrawals,
-        COALESCE(SUM(CASE WHEN action = 'restock' THEN 1 ELSE 0 END), 0) as restocks
-      FROM supplies_transactions 
-      WHERE transaction_date >= ? AND transaction_date < ?
-      UNION ALL
-      SELECT 'Laundry', 
-        COALESCE(SUM(CASE WHEN action = 'withdraw' THEN 1 ELSE 0 END), 0) as withdrawals,
-        COALESCE(SUM(CASE WHEN action = 'restock' THEN 1 ELSE 0 END), 0) as restocks
-      FROM laundry_transactions 
-      WHERE transaction_date >= ? AND transaction_date < ?
-    `, Array(6).fill([reportRange.from, activityEnd]).flat());
-
+    const activity = (await getActivityRows(reportRange)).filter(row => !selectedDepartment || row.module === selectedDepartment);
+    const summaryDepartments = selectedDepartment ? [selectedDepartment] : Object.values(departments);
+    const movementSummary = summaryDepartments.map(module => ({
+      module,
+      withdrawals: activity.filter(row => row.module === module && row.action === 'withdraw').length,
+      restocks: activity.filter(row => row.module === module && row.action === 'restock').length
+    }));
     let totalWithdrawalsCount = 0;
     let totalRestocksCount = 0;
     movementSummary.forEach(row => {
@@ -669,7 +620,7 @@ router.post('/email', async (req, res) => {
     // Fetch all stock items for complete listing
     // The summary email only needs counts. Load the full inventory list for
     // the itemized PDF format only.
-    const [stockSummary] = isDetailed ? await pool.query(`
+    const [stockSummaryRows] = isDetailed ? await pool.query(`
       SELECT 'Kitchen' as module, COUNT(*) as item_count FROM kitchen_items WHERE is_active = 1 AND is_folder = 0
       UNION ALL
       SELECT 'Spa', COUNT(*) FROM spa_items WHERE is_active = 1 AND is_folder = 0
@@ -683,12 +634,13 @@ router.post('/email', async (req, res) => {
       SELECT 'Laundry', COUNT(*) FROM laundry_items WHERE is_active = 1 AND is_folder = 0
     `) : [[]];
 
+    const stockSummary = stockSummaryRows.filter(row => !selectedDepartment || row.module === selectedDepartment);
     const rangeLabel = reportRangeLabel(reportRange, true);
-    const subject = `Swiss Side Inventory Report — ${reportPeriodLabel(period)} (${rangeLabel}) — ${dateStr}`;
+    const subject = `Swiss Side Inventory Report${selectedDepartment ? ` — ${selectedDepartment}` : ''} — ${reportPeriodLabel(period)} (${rangeLabel}) — ${dateStr}`;
 
     if (!isDetailed) {
       const totalActivity = totalWithdrawalsCount + totalRestocksCount;
-      const summaryHtml = `<!doctype html><html><body style="margin:0;background:#f4f1ee;font-family:Arial,sans-serif;color:#1a1a1a"><main style="max-width:640px;margin:24px auto;background:#fff;padding:28px;border-top:4px solid #A0604E"><p style="margin:0;color:#A0604E;font-size:12px;font-weight:bold;text-transform:uppercase">Swiss Side · Operations summary</p><h1 style="font-size:24px;margin:8px 0">${reportPeriodLabel(period)}</h1><p style="color:#555">Activity: ${rangeLabel}<br>Prepared ${dateStr} by ${escapeHtml(requesterName)}</p><h2 style="font-size:16px;border-bottom:1px solid #ddd;padding-bottom:8px">Activity in selected period</h2><p><strong>${totalActivity}</strong> transactions · <strong>${totalWithdrawalsCount}</strong> withdrawals · <strong>${totalRestocksCount}</strong> restocks</p><p>${movementSummary.map(row => `${row.module}: ${row.withdrawals} withdrawals, ${row.restocks} restocks`).join('<br>')}</p><h2 style="font-size:16px;border-bottom:1px solid #ddd;padding-bottom:8px">Current snapshot · ${dateStr}</h2><p><strong>${zeroStock.length}</strong> items at zero stock · <strong>${lowStock.length}</strong> below reorder level · <strong>${pendingMaint.length}</strong> open maintenance tickets · <strong>${needsRes.length}</strong> open requests</p><p style="margin-top:24px;color:#777;font-size:12px">This email summarizes activity for the selected period. Stock levels and open-work counts are current as of the preparation date. Use the detailed PDF option for itemized records.</p></main></body></html>`;
+      const summaryHtml = `<!doctype html><html><body style="margin:0;background:#f4f1ee;font-family:Arial,sans-serif;color:#1a1a1a"><main style="max-width:640px;margin:24px auto;background:#fff;padding:28px;border-top:4px solid #A0604E"><p style="margin:0;color:#A0604E;font-size:12px;font-weight:bold;text-transform:uppercase">Swiss Side · Operations summary</p><h1 style="font-size:24px;margin:8px 0">${selectedDepartment ? `${escapeHtml(selectedDepartment)} · ` : ''}${reportPeriodLabel(period)}</h1><p style="color:#555">Activity: ${rangeLabel}<br>Prepared ${dateStr} by ${escapeHtml(requesterName)}</p><h2 style="font-size:16px;border-bottom:1px solid #ddd;padding-bottom:8px">Activity in selected period</h2><p><strong>${totalActivity}</strong> transactions · <strong>${totalWithdrawalsCount}</strong> withdrawals · <strong>${totalRestocksCount}</strong> restocks</p><p>${movementSummary.map(row => `${row.module}: ${row.withdrawals} withdrawals, ${row.restocks} restocks`).join('<br>')}</p><h2 style="font-size:16px;border-bottom:1px solid #ddd;padding-bottom:8px">Current snapshot · ${dateStr}</h2><p><strong>${zeroStock.length}</strong> items at zero stock · <strong>${lowStock.length}</strong> below reorder level · <strong>${pendingMaint.length}</strong> open maintenance tickets · <strong>${needsRes.length}</strong> open requests</p><p style="margin-top:24px;color:#777;font-size:12px">This email summarizes activity for the selected period. Stock levels and open-work counts are current as of the preparation date. Use the detailed PDF option for itemized records.</p></main></body></html>`;
       const summaryText = [
         `Swiss Side Operations Summary — ${reportPeriodLabel(period)}`,
         `Activity: ${rangeLabel}`,
@@ -706,8 +658,8 @@ router.post('/email', async (req, res) => {
 
     if (isDetailed) {
       // 1. GENERATE DETAILED PDF ATTACHMENT
-      const activityRows = await getActivityRows(reportRange);
-      const pdfBuffer = await generateActivityPDFBuffer(activityRows, reportRange, dateStr, requesterName, period);
+      const activityRows = activity.filter(row => !selectedDepartment || row.module === selectedDepartment);
+      const pdfBuffer = await generateActivityPDFBuffer(activityRows, reportRange, dateStr, requesterName, period, selectedDepartment);
 
       // 2. CONSTRUCT GORGEOUS HTML EMAIL NOTIFYING OF ATTACHMENT (Strictly Emoji-Free!)
       const detailedEmailHtml = `
@@ -1306,13 +1258,13 @@ router.patch('/shopping-lists/:id/items/:itemId/purchase', async (req, res) => {
       : tableMapping[dept];
     if (target) {
       const [invItems] = item.inventory_item_id && item.source_table
-        ? await connection.query(`SELECT id, unit FROM \`${target.items}\` WHERE id = ? AND is_active = 1 LIMIT 1`, [item.inventory_item_id])
+        ? await connection.query(`SELECT id, unit, item_type FROM \`${target.items}\` WHERE id = ? AND is_active = 1 LIMIT 1`, [item.inventory_item_id])
         : await connection.query(
-          `SELECT id, unit FROM \`${target.items}\` WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND is_active = 1 LIMIT 1`,
+          `SELECT id, unit, item_type FROM \`${target.items}\` WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND is_active = 1 LIMIT 1`,
           [item.name]
         );
       
-      if (invItems.length) {
+      if (invItems.length && (invItems[0].item_type || 'stocked') === 'stocked') {
         const invItemId = invItems[0].id;
         // Restock quantity
         await connection.query(
@@ -1333,7 +1285,7 @@ router.patch('/shopping-lists/:id/items/:itemId/purchase', async (req, res) => {
             [invItemId, suggestedQty, req.user.display_name || req.user.email, `Automated procurement restock: List #${req.params.id}`, transaction_date || null, req.user.id, invItemId]
           ).catch(err => console.error('[General Supplies Procurement Log Error]', err.message));
         }
-      } else {
+      } else if (!invItems.length) {
         // If an item is missing, log a restock_failed warning to audit_logs
         await connection.query(
           'INSERT INTO audit_logs (user_id, action, module, details) VALUES (?, "RESTOCK_FAILED", ?, ?)',

@@ -104,8 +104,9 @@ router.post('/inventory/transaction', async (req, res) => {
     }
 
     if (action === 'withdraw') {
-      const [items] = await pool.query('SELECT quantity, unit, opened_quantity_remaining FROM gym_inventory WHERE id = ?', [item_id]);
+      const [items] = await pool.query('SELECT quantity, unit, opened_quantity_remaining, item_type FROM gym_inventory WHERE id = ?', [item_id]);
       if (!items.length) return res.status(404).json({ error: 'Item not found.' });
+      if ((items[0].item_type || 'stocked') !== 'stocked') return res.status(400).json({ error: 'This item does not keep a stock balance.' });
       if (parseFloat(items[0].quantity) < qty) {
         return res.status(400).json({ error: `Insufficient stock. Available: ${items[0].quantity}` });
       }
@@ -117,8 +118,9 @@ router.post('/inventory/transaction', async (req, res) => {
       );
     }
 
-    const [[stockItem]] = await pool.query('SELECT unit FROM gym_inventory WHERE id = ?', [item_id]);
+    const [[stockItem]] = await pool.query('SELECT unit,item_type FROM gym_inventory WHERE id = ?', [item_id]);
     if (!stockItem) return res.status(404).json({ error: 'Item not found.' });
+    if ((stockItem.item_type || 'stocked') !== 'stocked') return res.status(400).json({ error: 'This item does not keep a stock balance.' });
     await pool.query(
       'INSERT INTO gym_transactions (item_id, action, quantity, unit, transaction_date, reason, action_by, unit_price_paid, staff_member_name) VALUES (?, ?, ?, ?, COALESCE(?, CURDATE()), ?, ?, ?, ?)',
       [item_id, action, qty, stockItem.unit || 'pcs', tDate, reason || null, req.user.id, action === 'restock' && unit_price_paid != null ? unit_price_paid : null, resolveStaffMemberName(req)]

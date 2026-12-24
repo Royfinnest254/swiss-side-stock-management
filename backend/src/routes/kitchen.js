@@ -97,8 +97,9 @@ router.post('/withdraw', async (req, res) => {
       tDate = transaction_date;
     }
 
-    const [items] = await pool.query('SELECT quantity, unit, opened_quantity_remaining FROM kitchen_items WHERE id = ? AND is_active = 1', [item_id]);
+    const [items] = await pool.query('SELECT quantity, unit, opened_quantity_remaining, item_type FROM kitchen_items WHERE id = ? AND is_active = 1', [item_id]);
     if (!items.length) return res.status(404).json({ error: 'Item not found.' });
+    if ((items[0].item_type || 'stocked') !== 'stocked') return res.status(400).json({ error: 'This item does not keep a stock balance.' });
     const unitForTransaction = items[0].unit || 'pcs';
     
     if (parseFloat(items[0].quantity) < qty) {
@@ -136,8 +137,9 @@ router.post('/restock', async (req, res) => {
       if (selectedDate > today) return res.status(400).json({ error: 'Restock date cannot be in the future.' });
     }
 
-    const [[stockItem]] = await pool.query('SELECT unit FROM kitchen_items WHERE id = ?', [item_id]);
+    const [[stockItem]] = await pool.query('SELECT unit,item_type FROM kitchen_items WHERE id = ?', [item_id]);
     if (!stockItem) return res.status(404).json({ error: 'Item not found.' });
+    if ((stockItem.item_type || 'stocked') !== 'stocked') return res.status(400).json({ error: 'This item does not keep a stock balance.' });
     const unitForTransaction = stockItem.unit || 'pcs';
 
     await pool.query(

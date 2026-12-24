@@ -151,8 +151,9 @@ router.post('/withdraw', requireStaff, async (req, res) => {
   }
 
   try {
-    const [items] = await pool.query('SELECT quantity FROM general_supplies WHERE id = ? AND is_active = 1', [item_id]);
+    const [items] = await pool.query('SELECT quantity,item_type FROM general_supplies WHERE id = ? AND is_active = 1', [item_id]);
     if (!items.length) return res.status(404).json({ error: 'Item not found.' });
+    if ((items[0].item_type || 'stocked') !== 'stocked') return res.status(400).json({ error: 'This item does not keep a stock balance.' });
     if (parseFloat(items[0].quantity) < qty) return res.status(400).json({ error: 'Insufficient stock.' });
 
     await pool.query('UPDATE general_supplies SET quantity = quantity - ?, opened_quantity_remaining = CASE WHEN opened_quantity_remaining IS NULL THEN NULL ELSE GREATEST(opened_quantity_remaining - ?, 0) END WHERE id = ? AND quantity >= ?', [qty, qty, item_id, qty]);
@@ -186,6 +187,9 @@ router.post('/restock', requireStaff, async (req, res) => {
   }
 
   try {
+    const [[item]] = await pool.query('SELECT item_type FROM general_supplies WHERE id=? AND is_active=1',[item_id]);
+    if (!item) return res.status(404).json({ error: 'Item not found.' });
+    if ((item.item_type || 'stocked') !== 'stocked') return res.status(400).json({ error: 'This item does not keep a stock balance.' });
     // If a new cost price is provided, also update the item's unit_price
     if (unit_price_paid != null) {
       await pool.query('UPDATE general_supplies SET quantity = quantity + ?, unit_price = ? WHERE id = ?', [qty, unit_price_paid, item_id]);
