@@ -15,15 +15,15 @@ const pdfColors={brown:'#704538',brand:'#A0604E',cream:'#F7EEE9',paper:'#FFFCFA'
 const finite = n => n !== '' && n !== null && Number.isFinite(Number(n)) && Number(n) >= 0;
 const parse = s => { try { return JSON.parse(s); } catch { return null; } };
 function pdfBrand(pdf,title,metadata=[],continued=false){
-  const logo=path.join(__dirname,'../logo.jpg');
+  const logo=path.join(__dirname,'../../public/logo.png');
   try{pdf.image(logo,42,30,{fit:[58,58]});}catch{pdf.fillColor(pdfColors.brand).font('Helvetica-Bold').fontSize(15).text('SWISS SIDE',42,40);}
   pdf.fillColor(pdfColors.brown).font('Helvetica-Bold').fontSize(15).text('THE SWISS SIDE',112,35,{width:420});
   pdf.fillColor(pdfColors.muted).font('Helvetica').fontSize(8).text('TRAINING CAMP  ·  STOCK & KITCHEN',112,55,{width:420});
   pdf.moveTo(42,96).lineTo(553,96).lineWidth(2).strokeColor(pdfColors.brand).stroke();
-  pdf.fillColor(pdfColors.ink).font('Helvetica-Bold').fontSize(20).text(continued?title+' · CONTINUED':title,42,108,{width:511});
+  pdf.fillColor(pdfColors.ink).font('Helvetica-Bold').fontSize(17).text(continued?title+' · CONTINUED':title,42,108,{width:511,height:23,lineBreak:false,ellipsis:true});
   if(metadata.length){
     pdf.roundedRect(42,140,511,42,7).fill(pdfColors.cream);
-    pdf.fillColor(pdfColors.brown).font('Helvetica').fontSize(8).text(metadata.join('     ·     '),54,155,{width:487,height:20,ellipsis:true});
+    pdf.fillColor(pdfColors.brown).font('Helvetica').fontSize(8).text(metadata.join('     ·     '),54,155,{width:487,height:12,lineBreak:false,ellipsis:true});
   }
 }
 function pdfFooters(pdf,generated){
@@ -324,8 +324,8 @@ router.get('/plans/:id/pdf',async(req,res)=>{
       if(y+34>756){pdf.addPage();pdfBrand(pdf,'Weekly shopping estimate · '+plan.name,['Menu '+inputs.menu,'Continued'],true);y=198;tableHeader();}
       if(index%2===0)pdf.rect(x,y,width,34).fill(pdfColors.cream);
       pdf.moveTo(x,y+34).lineTo(x+width,y+34).lineWidth(0.5).strokeColor(pdfColors.line).stroke();
-      pdf.fillColor(pdfColors.ink).font('Helvetica-Bold').fontSize(8).text(line.name,columns[0].x,y+6,{width:columns[0].w,height:12,ellipsis:true});
-      pdf.fillColor(pdfColors.muted).font('Helvetica').fontSize(7).text(line.department,columns[0].x,y+20,{width:columns[0].w});
+      pdf.fillColor(pdfColors.ink).font('Helvetica-Bold').fontSize(8).text(line.name,columns[0].x,y+6,{width:columns[0].w,height:11,lineBreak:false,ellipsis:true});
+      pdf.fillColor(pdfColors.muted).font('Helvetica').fontSize(7).text(line.department,columns[0].x,y+20,{width:columns[0].w,height:9,lineBreak:false,ellipsis:true});
       pdf.fillColor(pdfColors.ink).font('Helvetica').fontSize(8);
       pdf.text(Number(line.buy||0).toLocaleString('en-KE',{maximumFractionDigits:3})+' '+line.unit,columns[1].x,y+13,{width:columns[1].w,align:'right'});
       pdf.text(line.price==null?'Price needed':'KES '+Number(line.price).toLocaleString('en-KE',{minimumFractionDigits:2,maximumFractionDigits:2}),columns[2].x,y+13,{width:columns[2].w,align:'right'});

@@ -1418,7 +1418,7 @@ function generateShoppingListPDF(list, items) {
       // ==========================================
       // COMPACT HEADER (PAGE 1)
       // ==========================================
-      const logoPath = path.join(__dirname, '../logo.jpg');
+      const logoPath = path.join(__dirname, '../../public/logo.png');
       try {
         doc.image(logoPath, 40, 40, { width: 50 });
       } catch (imgErr) {
@@ -1439,7 +1439,8 @@ function generateShoppingListPDF(list, items) {
       doc.strokeColor(primaryColor).lineWidth(1.5).moveTo(40, 105).lineTo(555, 105).stroke();
 
       // Shopping List Title
-      doc.fillColor(charcoal).font('Helvetica-Bold').fontSize(12).text(cleanText(`SHOPPING LIST: ${list.name.toUpperCase()}`), 40, 120);
+      doc.fillColor(charcoal).font('Helvetica-Bold').fontSize(12)
+        .text(cleanText(`SHOPPING LIST: ${list.name.toUpperCase()}`), 40, 120, { width: 515, height: 16, lineBreak: false, ellipsis: true });
 
       // Summary statistics row
       const totalItems = items.length;
@@ -1450,8 +1451,8 @@ function generateShoppingListPDF(list, items) {
       doc.roundedRect(40, 140, 515, 48, 7).fill(lightGray);
       doc.fillColor(brown).font('Helvetica-Bold').fontSize(9).text('SHOPPING SUMMARY', 52, 150);
       doc.font('Helvetica').fontSize(8)
-         .text(`Items: ${totalItems}   |   Bought: ${completedItems} of ${totalItems}`, 52, 164)
-         .text(`Estimated: KES ${totalEstPrice.toLocaleString()}   |   Paid: KES ${totalActualPrice.toLocaleString()}`, 290, 164, { width: 250, align: 'right' });
+        .text(`Items: ${totalItems}   |   Bought: ${completedItems} of ${totalItems}`, 52, 164, { width: 220, height: 11, lineBreak: false, ellipsis: true })
+         .text(`Estimated KES ${totalEstPrice.toLocaleString()}  |  Paid KES ${totalActualPrice.toLocaleString()}`, 290, 164, { width: 250, height: 11, align: 'right', lineBreak: false, ellipsis: true });
 
       // Grid table header
       let y = 202;
@@ -1470,9 +1471,13 @@ function generateShoppingListPDF(list, items) {
       // Render items
       items.forEach((item, index) => {
         const notesText = item.notes ? `Note: ${item.notes}` : '';
-        const nameHeight = doc.heightOfString(cleanText(item.name), { width: 220, fontSize: 8 });
-        const notesHeight = notesText ? doc.heightOfString(cleanText(notesText), { width: 220, fontSize: 7 }) + 2 : 0;
-        const rowHeight = Math.max(24, nameHeight + notesHeight + 8);
+        const purchaseStatusStr = item.purchased ? '[OK] ' : '';
+        const itemNameText = cleanText(`${purchaseStatusStr}${item.name || ''}`.toUpperCase()) || 'UNNAMED ITEM';
+        doc.font(item.purchased ? 'Helvetica-Oblique' : 'Helvetica-Bold').fontSize(8);
+        const nameHeight = Math.min(30, Math.max(10, doc.heightOfString(itemNameText, { width: 220 })));
+        doc.font('Helvetica-Oblique').fontSize(7);
+        const notesHeight = notesText ? Math.min(22, doc.heightOfString(cleanText(notesText), { width: 220 }) + 2) : 0;
+        const rowHeight = Math.max(26, nameHeight + notesHeight + 10);
 
         // Check page overflow
         if (y + rowHeight > 780) {
@@ -1503,30 +1508,29 @@ function generateShoppingListPDF(list, items) {
         // Print item name & checkmark if purchased
         doc.fillColor(charcoal).font(item.purchased ? 'Helvetica-Oblique' : 'Helvetica-Bold').fontSize(8);
         const nameY = y + 5;
-        const purchaseStatusStr = item.purchased ? '[OK] ' : '';
-        doc.text(cleanText(`${purchaseStatusStr}${item.name.toUpperCase()}`), 45, nameY, { width: 220 });
+        doc.text(itemNameText, 45, nameY, { width: 220, height: nameHeight, ellipsis: true });
 
         // Print notes below name
         if (notesText) {
-          doc.fillColor(gray).font('Helvetica-Oblique').fontSize(7).text(cleanText(notesText), 45, nameY + nameHeight + 2, { width: 220 });
+          doc.fillColor(gray).font('Helvetica-Oblique').fontSize(7).text(cleanText(notesText), 45, nameY + nameHeight + 2, { width: 220, height: Math.max(9, notesHeight - 2), ellipsis: true });
         }
 
         // Print other columns
         doc.fillColor(gray).font('Helvetica').fontSize(8);
-        doc.text(cleanText(item.department || 'General'), 270, y + (rowHeight / 2) - 4, { width: 70 });
+        doc.text(cleanText(item.department || 'General'), 270, y + (rowHeight / 2) - 4, { width: 70, height: 10, lineBreak: false, ellipsis: true });
         
         doc.fillColor(charcoal).font('Helvetica-Bold');
-        doc.text(`${item.suggested_quantity || item.quantity} ${item.unit || 'pcs'}`, 345, y + (rowHeight / 2) - 4, { width: 45, align: 'right' });
+        doc.text(`${item.suggested_quantity ?? item.quantity ?? 0} ${item.unit || 'pcs'}`, 345, y + (rowHeight / 2) - 4, { width: 45, height: 10, align: 'right', lineBreak: false, ellipsis: true });
         
         doc.fillColor(gray).font('Helvetica');
-        doc.text(`KES ${parseFloat(item.price_per_unit || 0).toLocaleString()}`, 395, y + (rowHeight / 2) - 4, { width: 75, align: 'right' });
+        doc.text(`KES ${parseFloat(item.price_per_unit || 0).toLocaleString()}`, 395, y + (rowHeight / 2) - 4, { width: 75, height: 10, align: 'right', lineBreak: false, ellipsis: true });
 
         const itemTotal = item.purchased 
           ? (parseFloat(item.actual_price_paid || item.price_paid || 0) * parseFloat(item.suggested_quantity || item.quantity || 1))
           : (parseFloat(item.suggested_quantity || item.quantity || 1) * parseFloat(item.price_per_unit || 0));
 
         doc.fillColor(item.purchased ? '#059669' : charcoal).font('Helvetica-Bold');
-        doc.text(`KES ${itemTotal.toLocaleString()}`, 475, y + (rowHeight / 2) - 4, { width: 75, align: 'right' });
+        doc.text(`KES ${itemTotal.toLocaleString()}`, 475, y + (rowHeight / 2) - 4, { width: 75, height: 10, align: 'right', lineBreak: false, ellipsis: true });
 
         y += rowHeight;
       });

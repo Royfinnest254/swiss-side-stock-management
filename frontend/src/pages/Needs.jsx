@@ -223,7 +223,7 @@ export default function Needs() {
       document.body.appendChild(link);
       link.click();
       link.remove();
-      window.URL.revokeObjectURL(url);
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
       toast.success('Shopping list PDF downloaded successfully!', { id: toastId });
     } catch (err) {
       console.error(err);
@@ -842,7 +842,7 @@ export default function Needs() {
 
                   <button 
                     onClick={handleDownloadListPDF}
-                    className="h-10 px-4 bg-gray-50 border border-gray-100 rounded-xl text-[10px] font-black uppercase tracking-widest text-[#1A1A1A] flex items-center gap-2 hover:bg-gray-100"
+                    className="inline-flex min-h-12 h-auto max-w-full flex-wrap items-center justify-center gap-2 rounded-xl border border-[#704538] bg-[#704538] px-4 py-3 text-center text-xs font-black uppercase tracking-wide text-white shadow-sm transition hover:bg-[#8B4D36]"
                   >
                     <Download size={14} /> Download PDF
                   </button>
