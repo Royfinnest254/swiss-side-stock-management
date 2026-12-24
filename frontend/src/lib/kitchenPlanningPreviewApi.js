@@ -115,11 +115,22 @@ export const previewApi={
   },
   async put(path,body){
     const d=read();if(path==='/kitchen-planning/workspace'){d.document=body.document;d.version++;write(d);return {version:d.version};}
+    const draft=path.match(/^\/kitchen-planning\/plans\/(\d+)\/draft$/);
+    if(draft){const p=d.plans.find(x=>x.id===Number(draft[1]));if(!p||p.shopping_list_id)throw Error('This weekly folder cannot be changed.');
+      const snapshot={lines:[],missing:[],total:0,incomplete:true,draft:true,workspace_version:body.inputs.workspace_version};
+      Object.assign(p,{name:body.name,inputs:body.inputs,snapshot});write(d);return {id:p.id,name:p.name,inputs:p.inputs,snapshot};}
     throw Error('Preview action unavailable.');
   },
   async post(path,body){
     const d=read();
     if(path==='/kitchen-planning/calculate')return calculate(d,body);
+    if(path==='/kitchen-planning/plans/draft'){
+      const start=body.starts_on||new Date().toISOString().slice(0,10),date=new Date(start+'T12:00:00Z');
+      date.setUTCDate(date.getUTCDate()-((date.getUTCDay()+6)%7));const monday=date.toISOString().slice(0,10);
+      const inputs={menu:'',starts_on:monday,ends_on:new Date(Date.parse(monday+'T12:00:00Z')+6*86400000).toISOString().slice(0,10),guests:Array(7).fill(0),covers:null,overrides:{},extras:[],requests:[],departments:['Kitchen'],workspace_version:d.version};
+      const id=Date.now(),snapshot={lines:[],missing:[],total:0,incomplete:true,draft:true,workspace_version:d.version};
+      const p={id,name:body.name,inputs,snapshot,shopping_list_id:null};d.plans=[p,...d.plans];write(d);return p;
+    }
     if(path==='/kitchen-planning/plans'){
       const snapshot=calculate(d,body.inputs),id=body.id||Date.now();
       const p={id,name:body.name,inputs:body.inputs,snapshot,shopping_list_id:body.ready?id:null};

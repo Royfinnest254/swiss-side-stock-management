@@ -102,7 +102,7 @@ export default function Dashboard() {
         openNeeds: (needs || []).slice(0, 5)
       });
     } catch {
-      toast.error('Failed to sync system analytics');
+      toast.error('Could not refresh the dashboard.');
     } finally {
       setLoading(false);
     }
@@ -158,7 +158,7 @@ export default function Dashboard() {
     <div className="space-y-10 max-w-[1400px] mx-auto pb-10">
       <section className="bg-white rounded-2xl border border-[#F3F4F6] shadow-sm p-5 md:p-6">
         <div className="mb-4">
-          <h2 className="text-[11px] font-black uppercase tracking-[0.3em] text-[#9CA3AF]">Search Inventory</h2>
+          <h2 className="text-[11px] font-black uppercase tracking-[0.3em] text-[#9CA3AF]">Search stock</h2>
           <p className="text-sm text-[#6B7280] mt-1">Find stock across every department.</p>
         </div>
         <div className="relative">
@@ -168,11 +168,11 @@ export default function Dashboard() {
             value={inventoryQuery}
             onChange={event => setInventoryQuery(event.target.value)}
             placeholder="Search by item name…"
-            aria-label="Search all inventory by item name"
+            aria-label="Search all stock by item name"
             className="w-full h-12 pl-11 pr-11 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] text-sm font-medium text-[#1A1A1A] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#A0604E]/20 focus:border-[#A0604E]"
           />
           {inventoryQuery && (
-            <button type="button" onClick={() => setInventoryQuery('')} aria-label="Clear inventory search" className="absolute right-3 top-1/2 -translate-y-1/2 p-2 text-[#9CA3AF] hover:text-[#1A1A1A]">
+            <button type="button" onClick={() => setInventoryQuery('')} aria-label="Clear stock search" className="absolute right-3 top-1/2 -translate-y-1/2 p-2 text-[#9CA3AF] hover:text-[#1A1A1A]">
               <X size={16} />
             </button>
           )}
@@ -180,9 +180,9 @@ export default function Dashboard() {
         {inventoryQuery.trim() && (
           <div className="mt-3 border border-[#F3F4F6] rounded-xl overflow-hidden">
             {searchingInventory ? (
-              <div className="p-5 text-sm text-[#6B7280] flex items-center gap-2"><Loader2 size={16} className="animate-spin text-[#A0604E]" />Searching inventory…</div>
+              <div className="p-5 text-sm text-[#6B7280] flex items-center gap-2"><Loader2 size={16} className="animate-spin text-[#A0604E]" />Searching stock…</div>
             ) : inventorySearchError ? (
-              <div className="p-5 text-sm text-[#B42318]">Inventory search failed. Please try again.</div>
+              <div className="p-5 text-sm text-[#B42318]">Could not search stock. Please try again.</div>
             ) : inventoryResults.length > 0 ? (
               <div className="divide-y divide-[#F3F4F6] max-h-80 overflow-y-auto">
                 {inventoryResults.map(item => (
@@ -199,7 +199,7 @@ export default function Dashboard() {
                 ))}
               </div>
             ) : (
-              <div className="p-5 text-sm text-[#6B7280]">No inventory items found for “{inventoryQuery.trim()}”.</div>
+              <div className="p-5 text-sm text-[#6B7280]">No stock items found for “{inventoryQuery.trim()}”.</div>
             )}
           </div>
         )}
@@ -214,14 +214,14 @@ export default function Dashboard() {
               onClick={fetchData} 
               disabled={loading}
               className="px-3 py-1 text-[9px] font-black uppercase tracking-widest bg-white border border-[#F3F4F6] text-[#A0604E] hover:bg-[#A0604E] hover:text-white rounded-lg transition-all shadow-sm flex items-center gap-1.5 h-7"
-              title="Sync Analytics"
+              title="Refresh dashboard"
             >
               {loading ? <Loader2 className="animate-spin" size={10} /> : (
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
                   <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" strokeLinecap="round" strokeLinejoin="round"/>
                 </svg>
               )}
-              <span>Sync Now</span>
+              <span>Refresh now</span>
             </button>
           </div>
           {loading && <Loader2 className="animate-spin text-[#A0604E]" size={16} />}
@@ -231,7 +231,7 @@ export default function Dashboard() {
             <h2 className="font-black text-slate-800">Upcoming kitchen budget</h2>
             {planningError?<p className="text-sm text-amber-700">Planning summary unavailable.</p>:planning?.plan?
               <><p>{planning.plan.name} · {planning.plan.start} – {planning.plan.end}</p>
-              <p className="font-bold">KES {Number(planning.plan.total||0).toLocaleString()} {planning.plan.incomplete?'· Incomplete':planning.plan.sent?'· Sent to Needs':'· Draft'}</p></>:
+              <p className="font-bold">KES {Number(planning.plan.total||0).toLocaleString()} {planning.plan.incomplete?'· Needs review':planning.plan.sent?'· Shopping list created':'· Not sent yet'}</p></>:
               <p className="text-sm text-slate-500">No upcoming saved budget.</p>}
             <button className="btn-secondary" onClick={()=>navigate('/kitchen-planning')}>Open Weekly Shopping</button>
           </div>
@@ -247,7 +247,7 @@ export default function Dashboard() {
           <StatCard label="Total Items" value={data.stock.total} description="Items across suite" color="#639922" loading={loading} />
           <StatCard label="Low Stock" value={data.stock.low_stock} description="Items below threshold" color="#E24B4A" loading={loading} />
           <StatCard label="Maintenance" value={data.maintenance.pending} description="Pending repairs" color="#BA7517" loading={loading} />
-          <StatCard label="Requisitions" value={data.needs} description="Open procurement needs" color="#A0604E" loading={loading} />
+          <StatCard label="Requests" value={data.needs} description="Open requests" color="#A0604E" loading={loading} />
         </div>
       </section>
 
@@ -272,7 +272,7 @@ export default function Dashboard() {
           <div className="flex items-center justify-between mb-8">
             <div>
               <h2 className="text-[11px] font-black uppercase tracking-[0.4em] text-[#9CA3AF] mb-1">Recent Activity</h2>
-              <p className="text-[13px] font-bold text-[#1A1A1A]">Latest stock movements combined</p>
+              <p className="text-[13px] font-bold text-[#1A1A1A]">Recent stock changes across departments</p>
             </div>
             <History size={20} className="text-[#A0604E]" />
           </div>
@@ -300,7 +300,7 @@ export default function Dashboard() {
                 </div>
               </div>
             )) : (
-              <div className="py-12 text-center text-[#9CA3AF] font-bold text-[13px]">No recent movements found.</div>
+              <div className="py-12 text-center text-[#9CA3AF] font-bold text-[13px]">No recent stock changes found.</div>
             )}
           </div>
         </div>
@@ -333,12 +333,12 @@ export default function Dashboard() {
             onClick={() => navigate('/reports')}
             className="w-full py-4 bg-slate-50 hover:bg-slate-100 text-[#1A1A1A] text-[10px] font-black uppercase tracking-[0.2em] rounded-2xl transition-all border border-slate-200"
           >
-            View Inventory Audit
+            View stock report
           </button>
         </div>
       </div>
 
-      {/* Maintenance & Requisitions Grid */}
+      {/* Maintenance & Requests Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         <div className="bg-white rounded-[32px] p-8 border border-[#F3F4F6] shadow-sm">
           <div className="flex items-center justify-between mb-8">
@@ -366,7 +366,7 @@ export default function Dashboard() {
 
         <div className="bg-white rounded-[32px] p-8 border border-[#F3F4F6] shadow-sm">
           <div className="flex items-center justify-between mb-8">
-            <h2 className="text-[11px] font-black uppercase tracking-[0.4em] text-[#9CA3AF]">Open Requisitions</h2>
+            <h2 className="text-[11px] font-black uppercase tracking-[0.4em] text-[#9CA3AF]">Open Requests</h2>
             <ClipboardList size={18} className="text-[#A0604E]" />
           </div>
           <div className="space-y-6">

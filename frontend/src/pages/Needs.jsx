@@ -11,7 +11,7 @@ export default function Needs() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('requisitions');
 
-  // Requisitions (Existing operational needs) states
+  // Requests (Existing operational needs) states
   const [needs, setNeeds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -23,7 +23,7 @@ export default function Needs() {
   const userRole = localStorage.getItem('swiss_side_role') || 'staff';
   const isAdmin = userRole === 'admin';
 
-  // Requisitions Modals
+  // Requests Modals
   const [needModal, setNeedModal] = useState({ open: false, mode: 'add', data: null });
   const [statusModal, setStatusModal] = useState({ open: false, action: '', data: null });
   const [addToListModal, setAddToListModal] = useState({ open: false, need: null, listId: '', newListName: '', isCreatingNew: false });
@@ -66,14 +66,14 @@ export default function Needs() {
   const [editItemModal, setEditItemModal] = useState({ open: false, data: null });
   const [editItemForm, setEditItemForm] = useState({ name: '', department: 'General', quantity: 1, unit: 'pcs', price_per_unit: 0, notes: '' });
 
-  // Fetch Requisitions
+  // Fetch Requests
   const fetchData = async () => {
     setLoading(true);
     try {
       const data = await api.get('/needs');
       setNeeds(data.results || data);
     } catch {
-      toast.error('Failed to sync requisitions');
+      toast.error('Could not load requests');
     } finally {
       setLoading(false);
     }
@@ -129,7 +129,7 @@ export default function Needs() {
     try {
       if (listModal.mode === 'add') {
         const response = await api.post('/reports/shopping-lists', { name: listForm.name });
-        toast.success('Procurement list created successfully');
+        toast.success('Shopping list created');
         setListModal({ open: false, mode: 'add', data: null });
         await fetchLists();
         if (response && response.id) {
@@ -137,7 +137,7 @@ export default function Needs() {
         }
       } else {
         await api.put(`/reports/shopping-lists/${listModal.data.id}`, { name: listForm.name });
-        toast.success('Procurement list renamed successfully');
+        toast.success('Shopping list renamed');
         setListModal({ open: false, mode: 'add', data: null });
         await fetchLists();
         if (selectedList?.id === listModal.data.id) {
@@ -178,7 +178,7 @@ export default function Needs() {
         price_per_unit: parseFloat(itemForm.price_per_unit) || 0,
         notes: itemForm.notes
       });
-      toast.success('Item added to procurement list');
+      toast.success('Item added to shopping list');
       setItemForm({ name: '', department: 'General', quantity: 1, unit: 'pcs', price_per_unit: 0, notes: '' });
       selectList(selectedList); // Refresh detail
     } catch {
@@ -194,7 +194,7 @@ export default function Needs() {
     setSubmitting(true);
     try {
       await api.delete(`/reports/shopping-lists/${deleteListModal.data.id}`);
-      toast.success('Procurement list deleted');
+      toast.success('Shopping list deleted');
       if (selectedList?.id === deleteListModal.data.id) {
         setSelectedList(null);
         setListItems([]);
@@ -323,7 +323,7 @@ export default function Needs() {
     setNeedModal({ open: true, mode: 'edit', data: need });
   };
 
-  // Requisitions Handlers
+  // Requests Handlers
   const handleSaveNeed = async (e) => {
     e.preventDefault();
     setSubmitting(true);
@@ -399,11 +399,11 @@ export default function Needs() {
     if (!addToListModal.need) return;
 
     setSubmitting(true);
-    const toastId = toast.loading('Adding request to procurement checklist...');
+    const toastId = toast.loading('Adding request to shopping list...');
     try {
       let targetListId = addToListModal.listId;
 
-      // 1. If creating a new procurement list on the fly
+      // 1. If creating a new shopping list on the fly
       if (addToListModal.isCreatingNew) {
         if (!addToListModal.newListName.trim()) {
           toast.error('Please enter a shopping list name', { id: toastId });
@@ -430,7 +430,7 @@ export default function Needs() {
         notes: `Auto-dispatched to procurement list ID #${targetListId}`
       });
 
-      toast.success('Successfully added to procurement checklist and marked as ordered!', { id: toastId });
+      toast.success('Added to the shopping list and marked as ordered.', { id: toastId });
       setAddToListModal({ open: false, need: null, listId: '', newListName: '', isCreatingNew: false });
       
       // Refresh local page tables and lists
@@ -479,8 +479,8 @@ export default function Needs() {
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-[#F3F4F6] no-print">
         <div>
-          <span className="text-[10px] font-black uppercase tracking-[0.4em] text-[#A0604E] block mb-2">Resource Procurement</span>
-          <h1 className="text-3xl font-black text-[#1A1A1A] tracking-tight uppercase">Operational Needs</h1>
+          <span className="text-[10px] font-black uppercase tracking-[0.4em] text-[#A0604E] block mb-2">Requests and buying</span>
+          <h1 className="text-3xl font-black text-[#1A1A1A] tracking-tight uppercase">Requests & shopping</h1>
         </div>
         <div className="flex flex-wrap gap-3">
           {activeTab === 'requisitions' ? (
@@ -495,14 +495,14 @@ export default function Needs() {
           ) : activeTab === 'shopping-lists' ? (
             selectedList ? (
               <button onClick={() => setSelectedList(null)} className="btn-primary h-12 px-6 bg-slate-100 hover:bg-slate-200 text-slate-800 font-black uppercase text-[11px] tracking-widest flex items-center gap-2">
-                <ArrowLeft size={16} /> BACK TO DIRECTORY
+                <ArrowLeft size={16} /> Back to shopping lists
               </button>
             ) : (
               <button onClick={() => {
                 setListForm({ name: '' });
                 setListModal({ open: true, mode: 'add', data: null });
               }} className="btn-primary h-12 px-8 shadow-premium">
-                <Plus size={18} /> CREATE NEW LIST
+                <Plus size={18} /> Create shopping list
               </button>
             )
           ) : null}
@@ -517,7 +517,7 @@ export default function Needs() {
             activeTab === 'requisitions' ? 'text-[#A0604E]' : 'text-slate-400 hover:text-slate-600'
           }`}
         >
-          Requisitions
+          Requests
           {activeTab === 'requisitions' && (
             <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#A0604E] animate-in slide-in-from-left duration-250" />
           )}
@@ -531,7 +531,7 @@ export default function Needs() {
             activeTab === 'shopping-lists' ? 'text-[#A0604E]' : 'text-slate-400 hover:text-slate-600'
           }`}
         >
-          Shopping Lists (Procurement)
+          Shopping lists
           {activeTab === 'shopping-lists' && (
             <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#A0604E] animate-in slide-in-from-left duration-250" />
           )}
@@ -594,7 +594,7 @@ export default function Needs() {
             </div>
           </div>
 
-          {/* Requisitions List Table */}
+          {/* Requests List Table */}
           <div className="system-card p-0 overflow-hidden shadow-sm">
             <div className="overflow-x-auto table-scroll">
               <table className="w-full text-left">
@@ -798,7 +798,7 @@ export default function Needs() {
                     {lists.length === 0 && (
                       <tr>
                         <td colSpan={4} className="text-center py-20 text-[#9CA3AF] uppercase text-[10px] font-black tracking-widest">
-                          No active procurement shopping lists recorded yet.
+                          No shopping lists have been created yet.
                         </td>
                       </tr>
                     )}
@@ -821,7 +821,7 @@ export default function Needs() {
                 <div>
                   <h2 className="text-2xl font-black text-[#1A1A1A] uppercase tracking-tight print:text-3xl">{selectedList.name}</h2>
                   <p className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest mt-1 print:text-black">
-                    Procurement List Ledger &bull; Created: {new Date(selectedList.created_at).toLocaleDateString()}
+                    Shopping list &bull; Created: {new Date(selectedList.created_at).toLocaleDateString()}
                   </p>
                 </div>
 
@@ -1026,7 +1026,7 @@ export default function Needs() {
                       {listItems.length === 0 && (
                         <tr>
                           <td colSpan={6} className="text-center py-12 text-[#9CA3AF] uppercase text-[10px] font-black tracking-widest">
-                            No items added to this procurement list yet.
+                            No items have been added to this shopping list yet.
                           </td>
                         </tr>
                       )}
@@ -1045,7 +1045,7 @@ export default function Needs() {
               {/* Totals Panel bottom banner */}
               <div className="bg-[#F9FAFB] rounded-[24px] p-6 flex flex-col md:flex-row justify-between items-center gap-4 print:bg-white print:border-t-2 print:rounded-none">
                 <div className="text-center md:text-left">
-                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Total Procurement Cost</span>
+                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Total shopping cost</span>
                   <p className="text-[11px] text-slate-500 font-medium">Summed value of all active list lines</p>
                 </div>
                 <div className="text-2xl font-black text-[#A0604E] tracking-tighter print:text-black">
@@ -1152,8 +1152,8 @@ export default function Needs() {
             <button onClick={handleUpdateStatus} disabled={submitting} className="btn-primary flex-1 h-14 uppercase tracking-wider">Confirm</button>
           </div>
         </div>
-      </Modal>      {/* Requisitions Database Sourcing List Selector Modal */}
-      <Modal isOpen={addToListModal.open} onClose={() => setAddToListModal({ ...addToListModal, open: false })} title="Add Request to Procurement List">
+      </Modal>      {/* Requests Database Sourcing List Selector Modal */}
+      <Modal isOpen={addToListModal.open} onClose={() => setAddToListModal({ ...addToListModal, open: false })} title="Add request to shopping list">
         <div className="space-y-6">
           {addToListModal.need && (
             <div className="bg-[#FAF7F2] p-5 rounded-2xl border border-[#FAEEDA] space-y-3">
@@ -1183,7 +1183,7 @@ export default function Needs() {
             {/* Conditional Dropdown Selection */}
             {!addToListModal.isCreatingNew ? (
               <div className="space-y-1.5">
-                <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] block mb-1">Select Active Procurement List</label>
+                <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] block mb-1">Choose a shopping list</label>
                 <select 
                   className="input-field cursor-pointer h-12 text-sm font-semibold text-[#1A1A1A]"
                   value={addToListModal.listId}
@@ -1208,7 +1208,7 @@ export default function Needs() {
             ) : (
               <div className="space-y-4">
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] block mb-1">New Procurement List Name</label>
+                  <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] block mb-1">New shopping list name</label>
                   <input 
                     type="text"
                     className="input-field h-12 text-sm font-semibold text-[#1A1A1A]"
@@ -1259,7 +1259,7 @@ export default function Needs() {
       </Modal>
 
       {/* Create / Rename Procurement Shopping List Modal */}
-      <Modal isOpen={listModal.open} onClose={() => setListModal({ ...listModal, open: false })} title={listModal.mode === 'add' ? 'Create Procurement List' : 'Rename Procurement List'}>
+      <Modal isOpen={listModal.open} onClose={() => setListModal({ ...listModal, open: false })} title={listModal.mode === 'add' ? 'Create shopping list' : 'Rename shopping list'}>
         <form onSubmit={handleSaveList} className="space-y-6">
           <div className="space-y-1.5">
             <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">List Name / Target Title</label>
@@ -1268,7 +1268,7 @@ export default function Needs() {
               value={listForm.name} 
               onChange={e => setListForm({...listForm, name: e.target.value})} 
               required 
-              placeholder="e.g. May Food Procurement" 
+              placeholder="e.g. May food shopping"
               autoFocus 
             />
           </div>
@@ -1279,18 +1279,18 @@ export default function Needs() {
       </Modal>
 
       {/* Buy / Purchase Prompt Modal */}
-      <Modal isOpen={purchaseModal.open} onClose={() => { setPurchaseModal({ open: false, listId: null, item: null }); setCustomDateEnabled(false); }} title="Log Item Purchase">
+      <Modal isOpen={purchaseModal.open} onClose={() => { setPurchaseModal({ open: false, listId: null, item: null }); setCustomDateEnabled(false); }} title="Record a purchase">
         <form onSubmit={handleConfirmPurchase} className="space-y-6">
           <div className="space-y-1 bg-[#F9FAFB] p-5 rounded-2xl border border-[#F3F4F6]">
-            <span className="text-[9px] font-black uppercase tracking-[0.2em] text-[#9CA3AF]">Procured Line Item</span>
+            <span className="text-[9px] font-black uppercase tracking-[0.2em] text-[#9CA3AF]">Item being bought</span>
             <div className="font-bold text-[#1A1A1A] uppercase tracking-tight">{purchaseModal.item?.name}</div>
             <div className="text-xs text-slate-500 mt-1">
-              Quantity to auto-restock: <span className="font-bold text-[#1A1A1A]">{purchaseModal.item?.suggested_quantity || purchaseModal.item?.quantity} {purchaseModal.item?.unit}</span> inside the <span className="font-bold text-[#1A1A1A]">{purchaseModal.item?.department}</span> inventory module.
+              Amount to buy: <span className="font-bold text-[#1A1A1A]">{purchaseModal.item?.suggested_quantity || purchaseModal.item?.quantity} {purchaseModal.item?.unit}</span> inside the <span className="font-bold text-[#1A1A1A]">{purchaseModal.item?.department}</span> department.
             </div>
           </div>
           
           <div className="space-y-1.5">
-            <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Actual Price Paid per Unit (KES)</label>
+            <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Price paid for one unit (KES)</label>
             <div className="relative">
               <input 
                 type="number" 
@@ -1305,7 +1305,7 @@ export default function Needs() {
               />
               <span className="absolute left-4 top-1/2 -translate-y-1/2 font-black text-slate-400 text-sm">KES</span>
             </div>
-            <p className="text-[11px] text-slate-400 font-medium ml-1">Defaulted to target budget price. Correct this value to log exact ledger cost.</p>
+            <p className="text-[11px] text-slate-400 font-medium ml-1">The suggested price is filled in. Change it to the amount you paid.</p>
           </div>
 
           <div className="space-y-4">
@@ -1331,7 +1331,7 @@ export default function Needs() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Transaction notes / Reference (Optional)</label>
+            <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Notes or receipt number (optional)</label>
             <textarea 
               className="input-field py-3 min-h-[80px]" 
               placeholder="e.g. Purchased from Iten Supermarket, receipt #425" 
@@ -1341,7 +1341,7 @@ export default function Needs() {
           </div>
 
           <button type="submit" disabled={submitting} className="btn-primary w-full h-14 uppercase tracking-widest font-black flex items-center justify-center gap-2">
-            {submitting ? <Loader2 className="animate-spin" size={18} /> : 'Complete Transaction & Restock'}
+            {submitting ? <Loader2 className="animate-spin" size={18} /> : 'Save purchase and update stock'}
           </button>
         </form>
       </Modal>
@@ -1432,7 +1432,7 @@ export default function Needs() {
         </form>
       </Modal>
 
-      <DeleteConfirmModal isOpen={deleteListModal.open} onClose={() => setDeleteListModal({ open: false, data: null })} onConfirm={handleDeleteList} loading={submitting} title="Remove Procurement List" />
+      <DeleteConfirmModal isOpen={deleteListModal.open} onClose={() => setDeleteListModal({ open: false, data: null })} onConfirm={handleDeleteList} loading={submitting} title="Remove shopping list" />
       <DeleteConfirmModal isOpen={deleteItemModal.open} onClose={() => setDeleteItemModal({ open: false, data: null })} onConfirm={handleDeleteItem} loading={submitting} title="Remove Item from List" />
 
     </div>

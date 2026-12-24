@@ -26,15 +26,15 @@ export default function InventoryDashboard({ items, view, currentFolder, onChang
   const cards = [
     { id: 'browse', title: 'Browse folders', detail: 'Open a folder to see what is stored inside.', count: rootFolders.length + (unfiledItems.length ? 1 : 0), icon: FolderOpen },
     { id: 'all', title: 'All items', detail: 'Search or scan every item in this department.', count: stockItems.length, icon: Package },
-    { id: 'low', title: 'Below minimum', detail: 'Stocked items below their reorder minimum.', count: lowStockCount, icon: AlertCircle },
+    { id: 'low', title: 'Low stock', detail: 'Items below the amount you set for a low-stock alert.', count: lowStockCount, icon: AlertCircle },
     { id: 'unfiled', title: 'Unfiled items', detail: 'Items that are not inside a folder.', count: unfiledItems.length, icon: Inbox },
   ];
 
   return (
-    <section className="space-y-4" aria-label="Inventory overview">
+    <section className="space-y-4" aria-label="Stock overview">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-black uppercase tracking-wider text-[#1A1A1A]">Inventory overview</h2>
+          <h2 className="text-sm font-black uppercase tracking-wider text-[#1A1A1A]">Stock overview</h2>
           <p className="mt-1 text-xs text-[#6B7280]">Find stock quickly or browse your own folder structure.</p>
         </div>
         {onCreateFolder && (

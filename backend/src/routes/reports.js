@@ -1408,11 +1408,12 @@ function generateShoppingListPDF(list, items) {
       doc.on('end', () => resolve(Buffer.concat(buffers)));
       doc.on('error', err => reject(err));
 
-      const primaryColor = '#A0604E'; // Iten Terracotta
+      const primaryColor = '#A0604E';
+      const brown = '#704538';
       const charcoal = '#1A1A1A';
       const gray = '#6B7280';
       const borderGray = '#E5E7EB';
-      const lightGray = '#F9FAFB';
+      const lightGray = '#F7EEE9';
 
       // ==========================================
       // COMPACT HEADER (PAGE 1)
@@ -1425,13 +1426,13 @@ function generateShoppingListPDF(list, items) {
       }
 
       // Title & Subtitle next to the logo
-      doc.fillColor(charcoal).font('Helvetica-Bold').fontSize(13).text(cleanText('SWISS SIDE TRAINING CAMP'), 105, 42);
-      doc.fillColor(primaryColor).font('Helvetica-Bold').fontSize(8).text(cleanText('PROCUREMENT & SHOPPING LIST STATEMENT'), 105, 57);
+      doc.fillColor(brown).font('Helvetica-Bold').fontSize(13).text(cleanText('THE SWISS SIDE'), 105, 42);
+      doc.fillColor(primaryColor).font('Helvetica-Bold').fontSize(8).text(cleanText('TRAINING CAMP  ·  SHOPPING LIST'), 105, 57);
 
       // Metadata card on the right
       const dateStr = new Date(list.created_at || Date.now()).toLocaleDateString('en-GB');
       doc.fillColor(gray).font('Helvetica').fontSize(8)
-         .text(cleanText(`List Date: ${dateStr}`), 380, 42, { align: 'right', width: 175 })
+         .text(cleanText(`Created: ${dateStr}`), 380, 42, { align: 'right', width: 175 })
          .text(cleanText(`Status: ${list.status.toUpperCase()}`), 380, 54, { align: 'right', width: 175 });
 
       // Solid line divider
@@ -1446,24 +1447,25 @@ function generateShoppingListPDF(list, items) {
       const totalEstPrice = items.reduce((sum, item) => sum + (parseFloat(item.suggested_quantity || item.quantity || 1) * parseFloat(item.price_per_unit || 0)), 0);
       const totalActualPrice = items.reduce((sum, item) => sum + (item.purchased ? (parseFloat(item.actual_price_paid || item.price_paid || 0) * parseFloat(item.suggested_quantity || item.quantity || 1)) : 0), 0);
 
-      doc.fillColor(gray).font('Helvetica-Bold').fontSize(9).text('SUMMARY:', 40, 145);
+      doc.roundedRect(40, 140, 515, 48, 7).fill(lightGray);
+      doc.fillColor(brown).font('Helvetica-Bold').fontSize(9).text('SHOPPING SUMMARY', 52, 150);
       doc.font('Helvetica').fontSize(8)
-         .text(`Total Items: ${totalItems}   |   Purchased: ${completedItems} / ${totalItems}`, 110, 146)
-         .text(`Estimated Total Budget: KES ${totalEstPrice.toLocaleString()}   |   Actual Spend: KES ${totalActualPrice.toLocaleString()}`, 110, 158);
+         .text(`Items: ${totalItems}   |   Bought: ${completedItems} of ${totalItems}`, 52, 164)
+         .text(`Estimated: KES ${totalEstPrice.toLocaleString()}   |   Paid: KES ${totalActualPrice.toLocaleString()}`, 290, 164, { width: 250, align: 'right' });
 
       // Grid table header
-      let y = 185;
-      doc.fillColor(charcoal).rect(40, y, 515, 20).fill(lightGray);
-      doc.strokeColor(borderGray).lineWidth(0.5).rect(40, y, 515, 20).stroke();
+      let y = 202;
+      doc.fillColor('#FFFFFF').rect(40, y, 515, 24).fill(brown);
+      doc.strokeColor(borderGray).lineWidth(0.5).rect(40, y, 515, 24).stroke();
 
-      doc.fillColor(charcoal).font('Helvetica-Bold').fontSize(8);
+      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(8);
       doc.text('ITEM DESCRIPTION', 45, y + 6, { width: 220 });
       doc.text('DEPARTMENT', 270, y + 6, { width: 70 });
       doc.text('QTY', 345, y + 6, { width: 45, align: 'right' });
       doc.text('EST. UNIT', 395, y + 6, { width: 75, align: 'right' });
       doc.text('TOTAL COST', 475, y + 6, { width: 75, align: 'right' });
 
-      y += 20;
+      y += 24;
 
       // Render items
       items.forEach((item, index) => {
@@ -1475,18 +1477,21 @@ function generateShoppingListPDF(list, items) {
         // Check page overflow
         if (y + rowHeight > 780) {
           doc.addPage();
-          y = 40;
-          doc.fillColor(charcoal).rect(40, y, 515, 20).fill(lightGray);
-          doc.strokeColor(borderGray).lineWidth(0.5).rect(40, y, 515, 20).stroke();
+          try { doc.image(logoPath, 40, 27, { width: 38 }); } catch { /* Keep the text brand if the logo is unavailable. */ }
+          doc.fillColor(brown).font('Helvetica-Bold').fontSize(10).text('THE SWISS SIDE', 88, 37);
+          doc.fillColor(gray).font('Helvetica').fontSize(7).text('TRAINING CAMP  ·  SHOPPING LIST  ·  CONTINUED', 88, 51);
+          y = 82;
+          doc.fillColor('#FFFFFF').rect(40, y, 515, 24).fill(brown);
+          doc.strokeColor(borderGray).lineWidth(0.5).rect(40, y, 515, 24).stroke();
 
-          doc.fillColor(charcoal).font('Helvetica-Bold').fontSize(8);
+          doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(8);
           doc.text('ITEM DESCRIPTION', 45, y + 6, { width: 220 });
           doc.text('DEPARTMENT', 270, y + 6, { width: 70 });
           doc.text('QTY', 345, y + 6, { width: 45, align: 'right' });
           doc.text('EST. UNIT', 395, y + 6, { width: 75, align: 'right' });
           doc.text('TOTAL COST', 475, y + 6, { width: 75, align: 'right' });
 
-          y += 20;
+          y += 24;
         }
 
         // Alternating background row
@@ -1537,7 +1542,7 @@ function generateShoppingListPDF(list, items) {
       y += 15;
       
       doc.fillColor(gray).font('Helvetica').fontSize(8)
-         .text('ISSUED BY: SWISS SIDE PROCUREMENT MANAGER', 40, y)
+         .text('PREPARED BY: THE SWISS SIDE', 40, y)
          .text('SIGNATURE: __________________________', 380, y, { align: 'right', width: 175 });
 
       doc.end();

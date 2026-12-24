@@ -22,20 +22,20 @@
   }
 
   .btn-primary {
-    @apply h-[52px] px-8 rounded-[18px] bg-primary text-white text-[11px] font-black uppercase tracking-[0.15em]
+    @apply inline-flex min-h-[52px] h-auto items-center justify-center whitespace-normal break-words px-8 py-3 rounded-[18px] bg-primary text-center text-white text-[11px] leading-tight font-black uppercase tracking-[0.15em]
            transition-all duration-300 
            hover:bg-[#8B4D36] hover:shadow-premium hover:scale-[1.02] active:scale-[0.98] 
            disabled:opacity-50 disabled:pointer-events-none;
   }
 
   .btn-secondary {
-    @apply h-[52px] px-8 rounded-[18px] border border-slate-200 bg-white text-[11px] font-black uppercase tracking-[0.15em] text-slate-400
+    @apply inline-flex min-h-[52px] h-auto items-center justify-center whitespace-normal break-words px-8 py-3 rounded-[18px] border border-slate-200 bg-white text-center text-[11px] leading-tight font-black uppercase tracking-[0.15em] text-slate-500
            transition-all duration-300 
            hover:bg-slate-50 hover:text-slate-900 hover:border-slate-300 active:scale-[0.98];
   }
 
   .system-card {
-    @apply bg-white border border-slate-50 rounded-[32px] shadow-premium overflow-hidden transition-all duration-500;
+    @apply min-w-0 max-w-full bg-white border border-slate-50 rounded-[32px] shadow-premium overflow-hidden transition-all duration-500;
   }
 
   .status-badge {
@@ -66,4 +66,15 @@
 
 button, a, input, [role="button"], select {
   min-height: 48px;
+}
+
+button, [role="button"] {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+.grid > * {
+  min-width: 0;
 }

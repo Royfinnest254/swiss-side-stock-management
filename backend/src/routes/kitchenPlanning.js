@@ -2,6 +2,7 @@ const router = require('express').Router();
 const pool = require('../db');
 const { createHash } = require('crypto');
 const PDFDocument = require('pdfkit');
+const path = require('path');
 const { requireAuth, requireStaff } = require('../middleware/auth');
 router.use(requireAuth, requireStaff);
 
@@ -10,8 +11,29 @@ const sources = {
   supplies_items:'Supplies', laundry_items:'Laundry', general_supplies:'General Supplies'
 };
 const meals = ['Breakfast','Lunch','Dinner'];
+const pdfColors={brown:'#704538',brand:'#A0604E',cream:'#F7EEE9',paper:'#FFFCFA',ink:'#25201D',muted:'#756A64',line:'#E7D9D1'};
 const finite = n => n !== '' && n !== null && Number.isFinite(Number(n)) && Number(n) >= 0;
 const parse = s => { try { return JSON.parse(s); } catch { return null; } };
+function pdfBrand(pdf,title,metadata=[],continued=false){
+  const logo=path.join(__dirname,'../logo.jpg');
+  try{pdf.image(logo,42,30,{fit:[58,58]});}catch{pdf.fillColor(pdfColors.brand).font('Helvetica-Bold').fontSize(15).text('SWISS SIDE',42,40);}
+  pdf.fillColor(pdfColors.brown).font('Helvetica-Bold').fontSize(15).text('THE SWISS SIDE',112,35,{width:420});
+  pdf.fillColor(pdfColors.muted).font('Helvetica').fontSize(8).text('TRAINING CAMP  ·  STOCK & KITCHEN',112,55,{width:420});
+  pdf.moveTo(42,96).lineTo(553,96).lineWidth(2).strokeColor(pdfColors.brand).stroke();
+  pdf.fillColor(pdfColors.ink).font('Helvetica-Bold').fontSize(20).text(continued?title+' · CONTINUED':title,42,108,{width:511});
+  if(metadata.length){
+    pdf.roundedRect(42,140,511,42,7).fill(pdfColors.cream);
+    pdf.fillColor(pdfColors.brown).font('Helvetica').fontSize(8).text(metadata.join('     ·     '),54,155,{width:487,height:20,ellipsis:true});
+  }
+}
+function pdfFooters(pdf,generated){
+  const pages=pdf.bufferedPageRange();
+  for(let i=0;i<pages.count;i++){
+    pdf.switchToPage(i);pdf.moveTo(42,778).lineTo(553,778).lineWidth(0.5).strokeColor(pdfColors.line).stroke();
+    pdf.fillColor(pdfColors.muted).font('Helvetica').fontSize(7.5).text('THE SWISS SIDE  ·  Prepared '+generated,42,788,{width:350,lineBreak:false});
+    pdf.text('Page '+(i+1)+' of '+pages.count,450,788,{width:103,align:'right',lineBreak:false});
+  }
+}
 const fail = (res, err) => {
   console.error('[Kitchen planning]', err.code || '', err.message);
   return res.status(503).json({error:'Kitchen planning could not load or save. Check the manual kitchen planning schema and backend log.'});
@@ -43,14 +65,27 @@ router.get('/menu-pdf',async(req,res)=>{
     const [[w]]=await pool.query('SELECT document FROM kitchen_planning_workspace WHERE id=1');
     const doc=w&&parse(w.document),name=String(req.query.name||'');
     if(!doc||!Object.hasOwn(doc.menus,name))return res.status(404).json({error:'Save the menu first.'});
-    const pdf=new PDFDocument({margin:45,size:'A4'});
+    const pdf=new PDFDocument({margin:42,size:'A4',bufferPages:true});
     res.setHeader('Content-Type','application/pdf');res.setHeader('Content-Disposition','attachment; filename="Swiss_Side_Menu.pdf"');pdf.pipe(res);
-    pdf.fontSize(18).text(name).moveDown();
+    const starts=doc.menuDates?.[name]||'date not assigned',generated=new Date().toLocaleDateString('en-GB');
+    pdfBrand(pdf,'Weekly menu · '+name,['Week starts '+starts,'7 days','Prepared '+generated]);
+    const columns=3,gap=12,cardWidth=(511-gap*(columns-1))/columns,cardTop=194,cardHeight=178;
     for(let day=0;day<7;day++){
-      pdf.fontSize(14).text(['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][day]);
-      for(const meal of meals)pdf.fontSize(10).text(meal+': '+doc.menus[name][meal][day].filter(Boolean).join(', '));
-      pdf.moveDown();
+      const col=day%columns,row=Math.floor(day/columns),x=42+col*(cardWidth+gap),y=cardTop+row*(cardHeight+gap);
+      if(y+cardHeight>pdf.page.height-40){pdf.addPage();pdfBrand(pdf,'Weekly menu · '+name,['Week starts '+starts,'Continued'],true);}
+      const top=y;
+      pdf.roundedRect(x,top,cardWidth,cardHeight,8).lineWidth(0.8).fillAndStroke(pdfColors.paper,pdfColors.line);
+      pdf.fillColor(pdfColors.brown).font('Helvetica-Bold').fontSize(12).text(['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][day],x+12,top+12,{width:cardWidth-24});
+      let lineY=top+40;
+      for(const meal of meals){
+        pdf.fillColor(pdfColors.brand).font('Helvetica-Bold').fontSize(8).text(meal.toUpperCase(),x+12,lineY,{width:cardWidth-24});
+        lineY+=13;
+        const dishes=doc.menus[name][meal][day].filter(Boolean);
+        pdf.fillColor(pdfColors.ink).font('Helvetica').fontSize(9).text(dishes.length?dishes.join(', '):'—',x+12,lineY,{width:cardWidth-24,height:33,ellipsis:true});
+        lineY+=43;
+      }
     }
+    pdfFooters(pdf,generated);
     pdf.end();
   }catch(err){if(!res.headersSent)return fail(res,err);res.end();}
 });
@@ -61,17 +96,26 @@ router.get('/count-pdf',async(req,res)=>{
     const items=[];
     for(const [table,dept] of Object.entries(sources)) {
       if(department!=='All departments'&&department!==dept)continue;
-      const [rows]=await pool.query(`SELECT name,unit,quantity FROM \`${table}\` WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')='stocked' ORDER BY name`);
+      const [rows]=await pool.query(`SELECT name,unit,quantity FROM \`${table}\` WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND (?='kitchen_items' OR COALESCE(item_type,'stocked')='stocked') ORDER BY name`,[table]);
       items.push(...rows.map(r=>({...r,department:dept})));
     }
-    const pdf=new PDFDocument({margin:45,size:'A4'});
+    const pdf=new PDFDocument({margin:42,size:'A4',bufferPages:true});
     res.setHeader('Content-Type','application/pdf');res.setHeader('Content-Disposition','attachment; filename="Swiss_Side_Count_Sheet.pdf"');pdf.pipe(res);
-    pdf.fontSize(18).text('Physical stock count').moveDown();
-    let dept='';
-    for(const i of items){
-      if(dept!==i.department){dept=i.department;pdf.moveDown(0.5).fontSize(14).text(dept);}
-      pdf.fontSize(10).text(i.name+' ('+i.unit+')  |  Recorded: '+i.quantity+'  |  Actual: ______________').moveDown(0.4);
-    }
+    const generated=new Date().toLocaleDateString('en-GB'),countDate=new Date().toLocaleDateString('en-GB');
+    pdfBrand(pdf,'Physical stock count',['Count date '+countDate,'Department '+department,'Items '+items.length,'Prepared '+generated]);
+    const x=42,width=511,columns=[{label:'DEPARTMENT',x:50,w:100},{label:'ITEM',x:156,w:210},{label:'UNIT',x:370,w:55},{label:'CURRENT',x:430,w:60,align:'right'},{label:'COUNTED',x:500,w:45,align:'right'}];
+    let y=198;
+    const tableHeader=()=>{pdf.roundedRect(x,y,width,26,5).fill(pdfColors.brown);pdf.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(7.5);columns.forEach(c=>pdf.text(c.label,c.x,y+9,{width:c.w,align:c.align||'left'}));y+=26;};
+    tableHeader();
+    items.forEach((item,index)=>{
+      if(y+27>756){pdf.addPage();pdfBrand(pdf,'Physical stock count',['Department '+department,'Continued'],true);y=198;tableHeader();}
+      if(index%2===0)pdf.rect(x,y,width,27).fill(pdfColors.cream);
+      pdf.moveTo(x,y+27).lineTo(x+width,y+27).lineWidth(0.5).strokeColor(pdfColors.line).stroke();
+      pdf.fillColor(pdfColors.ink).font('Helvetica').fontSize(8);
+      const values=[item.department,item.name,item.unit,String(item.quantity??0),'________________'];
+      columns.forEach((c,i)=>pdf.text(values[i],c.x,y+9,{width:c.w,align:c.align||'left',ellipsis:true}));y+=27;
+    });
+    pdfFooters(pdf,generated);
     pdf.end();
   }catch(err){if(!res.headersSent)return fail(res,err);res.end();}
 });
@@ -91,7 +135,7 @@ router.get('/inventory', async (_req,res)=>{
   try {
     const items=[];
     for (const [table,department] of Object.entries(sources)) {
-      const [rows]=await pool.query(`SELECT id,name,unit,quantity,unit_price,reorder_level,reorder_target,auto_reorder_enabled FROM \`${table}\` WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')='stocked' ORDER BY name`);
+      const [rows]=await pool.query(`SELECT id,name,unit,quantity,unit_price,reorder_level,reorder_target,auto_reorder_enabled FROM \`${table}\` WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND (?='kitchen_items' OR COALESCE(item_type,'stocked')='stocked') ORDER BY name`,[table]);
       items.push(...rows.map(r=>({...r,source_table:table,department})));
     }
     res.json({items});
@@ -107,17 +151,15 @@ async function calculate(conn,inputs) {
   if(doc.menuDates?.[inputs.menu] && doc.menuDates[inputs.menu]!==inputs.starts_on)
     throw Object.assign(Error('The selected menu belongs to a different week.'),{status:400});
   if (Number(workspace.version)!==Number(inputs.workspace_version)) throw Object.assign(Error('The menu library changed. Reload it before calculating.'),{status:409});
-  const [items]=await conn.query("SELECT id,name,unit,quantity,unit_price FROM kitchen_items WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')='stocked'");
+  const [items]=await conn.query('SELECT id,name,unit,quantity,unit_price FROM kitchen_items WHERE is_active=1 AND COALESCE(is_folder,0)=0');
   const catalog=new Map(items.map(i=>[Number(i.id),i]));
-  const demand=new Map(), missing=new Set(), unreviewed=[];
+  const demand=new Map(), missing=new Set();
   for (const [mi,meal] of meals.entries()) for(let day=0;day<7;day++) {
-    const covers=Number(inputs.covers?.[day]?.[mi] ?? inputs.guests[day])+Number(inputs.staff_meals||0);
+    const covers=Number(inputs.guests[day]);
     if (!covers) continue;
     for(const [index,dish] of doc.menus[inputs.menu][meal][day].entries()) {
       if (!dish.trim()) continue;
-      const rateKey=`${meal}:${day}:${index}`;
-      if (!Object.hasOwn(inputs.rates || {},rateKey)) unreviewed.push({day,meal,dish});
-      const rate=inputs.rates?.[rateKey] ?? 100;
+      const rate=100;
       const portions=Number(covers)*Number(rate)/100;
       if (!portions) continue;
       const recipe=Object.hasOwn(doc.recipes,dish) ? doc.recipes[dish] : null;
@@ -125,7 +167,7 @@ async function calculate(conn,inputs) {
       for(const line of recipe.lines) {
         const item=catalog.get(Number(line.item));
         if (!item || !(Number(line.qty)>0)) {missing.add(dish);continue;}
-        const qty=Number(line.qty)*portions/Number(recipe.yield)*(1+Number(inputs.buffer_percent||0)/100);
+        const qty=Number(line.qty)*portions/Number(recipe.yield);
         const entry=demand.get(Number(item.id)) || {item,need:0,sources:[]};
         entry.need+=qty;entry.sources.push({day,meal,dish,qty});demand.set(Number(item.id),entry);
       }
@@ -145,7 +187,7 @@ async function calculate(conn,inputs) {
     const key=extra.source_table+':'+extra.id;
     if(used.has(key)) throw Object.assign(Error('An extra item duplicates a planned item.'),{status:400});
     used.add(key);
-    const [[item]]=await conn.query(`SELECT id,name,unit,quantity,unit_price FROM \`${extra.source_table}\` WHERE id=? AND is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')='stocked'`,[extra.id]);
+    const [[item]]=await conn.query(`SELECT id,name,unit,quantity,unit_price FROM \`${extra.source_table}\` WHERE id=? AND is_active=1 AND COALESCE(is_folder,0)=0 AND (?='kitchen_items' OR COALESCE(item_type,'stocked')='stocked')`,[extra.id,extra.source_table]);
     if(!item) throw Object.assign(Error('An extra item is no longer available.'),{status:400});
     const buy=Number(extra.qty),price=extra.price==null?item.unit_price==null?null:Number(item.unit_price):Number(extra.price);
     lines.push({id:Number(item.id),source_table:extra.source_table,department:sources[extra.source_table],name:item.name,unit:item.unit,
@@ -174,9 +216,9 @@ async function calculate(conn,inputs) {
     if(override.price!=null)line.price=Number(override.price);
     line.cost=line.price===null?null:line.buy*line.price;
   }
-  const fingerprint=createHash('sha256').update(JSON.stringify({lines,missing:[...missing],unreviewed,version:Number(workspace.version)})).digest('hex');
+  const fingerprint=createHash('sha256').update(JSON.stringify({lines,missing:[...missing],version:Number(workspace.version)})).digest('hex');
   const menuCost=lines.filter(l=>l.source_table==='kitchen_items').reduce((s,l)=>s+l.need*Number(l.price||0),0);
-  return {lines,missing:[...missing],unreviewed,menu_cost:menuCost,total:lines.reduce((s,l)=>s+(l.cost || 0),0),incomplete:!lines.length||missing.size>0||unreviewed.length>0||lines.some(l=>l.buy>0 && !(l.price>0)),workspace_version:Number(workspace.version),fingerprint,calculated_at:new Date().toISOString()};
+  return {lines,missing:[...missing],unreviewed:[],menu_cost:menuCost,total:lines.reduce((s,l)=>s+(l.cost || 0),0),incomplete:!lines.length||missing.size>0||lines.some(l=>l.buy>0 && !(l.price>0)),workspace_version:Number(workspace.version),fingerprint,calculated_at:new Date().toISOString()};
 }
 function validInputs(i) {
   return i && typeof i.menu==='string' && validDate(i.starts_on) && validDate(i.ends_on) &&
@@ -201,6 +243,31 @@ router.get('/plans', async (_req,res)=>{
     res.json({plans:plans.map(p=>({...p,inputs:parse(p.inputs),snapshot:parse(p.snapshot)}))});
   } catch(err){return fail(res,err);}
 });
+router.post('/plans/draft',async(req,res)=>{
+  const name=typeof req.body.name==='string'?req.body.name.trim():'';
+  const now=new Date();now.setUTCHours(0,0,0,0);now.setUTCDate(now.getUTCDate()-((now.getUTCDay()+6)%7));
+  const start=validDate(req.body.starts_on)?req.body.starts_on:now.toISOString().slice(0,10);
+  if(!name||name.length>255||new Date(start+'T00:00:00Z').getUTCDay()!==1)return res.status(400).json({error:'Enter a folder name and a Monday week start.'});
+  try{
+    const [[workspace]]=await pool.query('SELECT version FROM kitchen_planning_workspace WHERE id=1');
+    const inputs={menu:'',starts_on:start,ends_on:new Date(Date.parse(start+'T00:00:00Z')+6*86400000).toISOString().slice(0,10),guests:Array(7).fill(0),covers:null,overrides:{},extras:[],requests:[],departments:['Kitchen'],workspace_version:Number(workspace?.version||0)};
+    const snapshot={lines:[],missing:[],total:0,incomplete:true,draft:true,workspace_version:inputs.workspace_version};
+    const [saved]=await pool.query('INSERT INTO kitchen_budget_plans (name,inputs,snapshot,workspace_version,shopping_list_id,created_by,updated_by) VALUES (?,?,?,?,NULL,?,?)',[name,JSON.stringify(inputs),JSON.stringify(snapshot),inputs.workspace_version,req.user.id,req.user.id]);
+    res.status(201).json({id:saved.insertId,name,inputs,snapshot,shopping_list_id:null});
+  }catch(err){return fail(res,err);}
+});
+router.put('/plans/:id/draft',async(req,res)=>{
+  const {name,inputs}=req.body;
+  if(typeof name!=='string'||!name.trim()||name.length>255||!validInputs(inputs))return res.status(400).json({error:'Check the folder name, week dates and guest numbers.'});
+  try{
+    const [[existing]]=await pool.query('SELECT id,shopping_list_id FROM kitchen_budget_plans WHERE id=?',[req.params.id]);
+    if(!existing)return res.status(404).json({error:'Weekly folder not found.'});
+    if(existing.shopping_list_id)return res.status(409).json({error:'This shopping list was already sent. Open a new folder to make changes.'});
+    const snapshot={lines:[],missing:[],total:0,incomplete:true,draft:true,workspace_version:Number(inputs.workspace_version)};
+    await pool.query('UPDATE kitchen_budget_plans SET name=?,inputs=?,snapshot=?,workspace_version=?,updated_by=? WHERE id=?',[name.trim(),JSON.stringify(inputs),JSON.stringify(snapshot),inputs.workspace_version,req.user.id,existing.id]);
+    res.json({id:existing.id,name:name.trim(),inputs,snapshot,shopping_list_id:null});
+  }catch(err){return fail(res,err);}
+});
 router.delete('/plans/:id',async(req,res)=>{
   const conn=await pool.getConnection();
   try{
@@ -212,7 +279,7 @@ router.delete('/plans/:id',async(req,res)=>{
     if(plan.shopping_list_id){
       const [[list]]=await conn.query('SELECT id,status FROM shopping_lists WHERE id=? FOR UPDATE',[plan.shopping_list_id]);
       const [[purchase]]=await conn.query('SELECT id FROM shopping_list_items WHERE list_id=? AND purchased=1 LIMIT 1 FOR UPDATE',[plan.shopping_list_id]);
-      if((list&&list.status!=='Draft')||purchase){await conn.rollback();return res.status(409).json({error:'Only unpurchased draft lists can be deleted.'});}
+      if((list&&list.status!=='Draft')||purchase){await conn.rollback();return res.status(409).json({error:'This shopping list has been purchased or is no longer a draft, so the budget cannot be deleted.'});}
       await conn.query('DELETE FROM shopping_list_items WHERE list_id=?',[plan.shopping_list_id]);
       await conn.query('DELETE FROM shopping_lists WHERE id=?',[plan.shopping_list_id]);
     }
@@ -238,20 +305,35 @@ router.get('/plans/:id/pdf',async(req,res)=>{
     const [[plan]]=await pool.query('SELECT name,inputs,snapshot FROM kitchen_budget_plans WHERE id=?',[req.params.id]);
     if(!plan)return res.status(404).json({error:'Budget not found.'});
     const inputs=parse(plan.inputs),snapshot=parse(plan.snapshot);
-    const pdf=new PDFDocument({margin:45,size:'A4'});
+    const generated=new Date().toLocaleDateString('en-GB');
+    const pdf=new PDFDocument({margin:42,size:'A4',bufferPages:true});
     res.setHeader('Content-Type','application/pdf');
     res.setHeader('Content-Disposition','attachment; filename="Swiss_Side_Budget_'+Number(req.params.id)+'.pdf"');
     pdf.pipe(res);
-    pdf.fontSize(18).text(plan.name);
-    pdf.fontSize(10).text(inputs.starts_on+' to '+inputs.ends_on).text(inputs.menu);
-    pdf.text('Guests by day: '+inputs.guests.join(', '));
-    if(snapshot.incomplete)pdf.fillColor('#a0604e').text('Incomplete estimate');
-    pdf.fillColor('#222222').moveDown();
-    for(const l of snapshot.lines) {
-      pdf.fontSize(11).text(l.department+' · '+l.name);
-      pdf.fontSize(9).text('Buy '+Number(l.buy.toFixed(3))+' '+l.unit+' | Price '+(l.price==null?'unpriced':'KES '+l.price)+' | '+(l.cost==null?'unpriced':'KES '+l.cost.toFixed(2))).moveDown(0.5);
-    }
-    pdf.fontSize(12).text('Estimated total: KES '+snapshot.total.toFixed(2));
+    const guests=Number(inputs.guests?.[0]||0);
+    pdfBrand(pdf,'Weekly shopping estimate · '+plan.name,['Menu '+inputs.menu,'Week '+inputs.starts_on+' to '+inputs.ends_on,'Guests '+guests+' each day']);
+    pdf.roundedRect(42,195,511,50,8).fill(snapshot.incomplete?'#FFF1E8':'#F3EAE4');
+    pdf.fillColor(pdfColors.muted).font('Helvetica-Bold').fontSize(8).text('ESTIMATED SHOPPING TOTAL',56,207);
+    pdf.fillColor(pdfColors.brown).font('Helvetica-Bold').fontSize(19).text('KES '+Number(snapshot.total||0).toLocaleString('en-KE',{minimumFractionDigits:2,maximumFractionDigits:2}),56,220);
+    pdf.fillColor(snapshot.incomplete?pdfColors.brand:'#6C7A55').font('Helvetica-Bold').fontSize(8).text(snapshot.incomplete?'NEEDS REVIEW':'READY FOR REVIEW',414,216,{width:124,align:'right'});
+    const x=42,width=511,columns=[{label:'ITEM',x:50,w:225},{label:'AMOUNT TO BUY',x:282,w:88,align:'right'},{label:'PRICE EACH',x:380,w:75,align:'right'},{label:'LINE TOTAL',x:465,w:78,align:'right'}];
+    let y=262;
+    const tableHeader=()=>{pdf.roundedRect(x,y,width,27,5).fill(pdfColors.brown);pdf.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(7.5);columns.forEach(c=>pdf.text(c.label,c.x,y+9,{width:c.w,align:c.align||'left'}));y+=27;};
+    tableHeader();
+    snapshot.lines.forEach((line,index)=>{
+      if(y+34>756){pdf.addPage();pdfBrand(pdf,'Weekly shopping estimate · '+plan.name,['Menu '+inputs.menu,'Continued'],true);y=198;tableHeader();}
+      if(index%2===0)pdf.rect(x,y,width,34).fill(pdfColors.cream);
+      pdf.moveTo(x,y+34).lineTo(x+width,y+34).lineWidth(0.5).strokeColor(pdfColors.line).stroke();
+      pdf.fillColor(pdfColors.ink).font('Helvetica-Bold').fontSize(8).text(line.name,columns[0].x,y+6,{width:columns[0].w,height:12,ellipsis:true});
+      pdf.fillColor(pdfColors.muted).font('Helvetica').fontSize(7).text(line.department,columns[0].x,y+20,{width:columns[0].w});
+      pdf.fillColor(pdfColors.ink).font('Helvetica').fontSize(8);
+      pdf.text(Number(line.buy||0).toLocaleString('en-KE',{maximumFractionDigits:3})+' '+line.unit,columns[1].x,y+13,{width:columns[1].w,align:'right'});
+      pdf.text(line.price==null?'Price needed':'KES '+Number(line.price).toLocaleString('en-KE',{minimumFractionDigits:2,maximumFractionDigits:2}),columns[2].x,y+13,{width:columns[2].w,align:'right'});
+      pdf.fillColor(pdfColors.brown).font('Helvetica-Bold').text(line.cost==null?'—':'KES '+Number(line.cost).toLocaleString('en-KE',{minimumFractionDigits:2,maximumFractionDigits:2}),columns[3].x,y+13,{width:columns[3].w,align:'right'});
+      y+=34;
+    });
+    if(!snapshot.lines.length)pdf.fillColor(pdfColors.muted).font('Helvetica').fontSize(10).text('No items were included in this estimate.',50,y+16);
+    pdfFooters(pdf,generated);
     pdf.end();
   }catch(err){if(!res.headersSent)return fail(res,err);res.end();}
 });

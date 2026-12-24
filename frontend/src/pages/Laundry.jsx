@@ -600,7 +600,7 @@ export default function Laundry() {
                   ))}
                   {transactions.length === 0 && (
                     <tr>
-                      <td colSpan="6" className="text-center py-8 text-[#9CA3AF] uppercase text-[10px] font-black tracking-widest">No recent transactions found.</td>
+                      <td colSpan="6" className="text-center py-8 text-[#9CA3AF] uppercase text-[10px] font-black tracking-widest">No recent stock changes found.</td>
                     </tr>
                   )}
                 </tbody>
@@ -761,7 +761,7 @@ export default function Laundry() {
           
           <div className="space-y-4">
             <div className="space-y-1.5">
-              <label className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest ml-1">Transaction Quantity</label>
+              <label className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest ml-1">Amount of stock changed</label>
               <input type="number" step="0.001" className="input-field h-14 text-center text-xl font-black" value={stockQty} onChange={e => setStockQty(e.target.value)} required min="0.001" autoFocus />
             </div>
 
@@ -784,7 +784,7 @@ export default function Laundry() {
 
             <div className="space-y-4">
               <div className="flex items-center justify-between px-1">
-                <label className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest">Transaction Date</label>
+                <label className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest">Date of stock change</label>
                 <label className="flex items-center gap-2 cursor-pointer select-none">
                   <input type="checkbox" className="rounded border-slate-300 text-[#A0604E] focus:ring-[#A0604E] h-3.5 w-3.5" checked={customDateEnabled} onChange={e => setCustomDateEnabled(e.target.checked)} />
                   <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider">Edit Date</span>
