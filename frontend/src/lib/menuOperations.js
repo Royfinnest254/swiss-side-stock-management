@@ -8,6 +8,61 @@ const weekStart = date => {
   const value = new Date(`${date}T12:00:00Z`);
   return plus(date, -((value.getUTCDay() + 6) % 7));
 };
+const normalizedDish = value => String(value || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+
+export function removeMenuDish(document, menuName, meal, day, dishIndex) {
+  const menu = document.menus?.[menuName];
+  if (!menu?.[meal]?.[day] || !Number.isInteger(dishIndex)) return document;
+  const dishes = [...menu[meal][day]];
+  dishes.splice(dishIndex, 1);
+  const prefix = `${menuName}|${meal}|${day}|`;
+  const overrides = { ...(document.menuOverrides || {}) };
+  const shifted = Object.entries(overrides).filter(([key]) => key.startsWith(prefix));
+  for (const [key] of shifted) delete overrides[key];
+  for (const [key, value] of shifted) {
+    const oldIndex = Number(key.slice(prefix.length));
+    if (oldIndex === dishIndex) continue;
+    const newIndex = oldIndex > dishIndex ? oldIndex - 1 : oldIndex;
+    overrides[`${prefix}${newIndex}`] = structuredClone(value);
+  }
+  return {
+    ...document,
+    menus: { ...document.menus, [menuName]: { ...menu, [meal]: menu[meal].map((dayDishes, index) => index === day ? dishes : dayDishes) } },
+    menuOverrides: overrides,
+  };
+}
+
+export function deleteDishEverywhere(document, dishName) {
+  const target = normalizedDish(dishName);
+  if (!target) return document;
+  let next = document;
+  for (const [menuName, menu] of Object.entries(document.menus || {})) {
+    for (const meal of Object.keys(menu)) {
+      for (let day = 0; day < (menu[meal] || []).length; day++) {
+        const original = menu[meal][day] || [];
+        for (let index = original.length - 1; index >= 0; index--) {
+          if (normalizedDish(original[index]) === target) next = removeMenuDish(next, menuName, meal, day, index);
+        }
+      }
+    }
+  }
+  const recipes = { ...(next.recipes || {}) };
+  for (const key of Object.keys(recipes)) if (normalizedDish(key) === target) delete recipes[key];
+  return { ...next, recipes };
+}
+
+export function deleteMenuWeek(document, menuName) {
+  if (!document.menus?.[menuName]) return document;
+  const menus = { ...document.menus };
+  const menuDates = { ...(document.menuDates || {}) };
+  const menuFolders = { ...(document.menuFolders || {}) };
+  const menuOverrides = { ...(document.menuOverrides || {}) };
+  delete menus[menuName];
+  delete menuDates[menuName];
+  delete menuFolders[menuName];
+  for (const key of Object.keys(menuOverrides)) if (key.startsWith(`${menuName}|`)) delete menuOverrides[key];
+  return { ...document, menus, menuDates, menuFolders, menuOverrides };
+}
 
 export function swapMenuWeeks(document, weekA, weekB) {
   const prefixA = `${weekA}|`;
