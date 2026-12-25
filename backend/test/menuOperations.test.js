@@ -30,3 +30,35 @@ test('month cloning copies saved weeks and their overrides without changing the 
   assert.deepEqual(result.document.menuOverrides[`${target}|Breakfast|0|0`], document.menuOverrides['June week|Breakfast|0|0']);
   assert.equal(document.menuFolders['June week'], '2026-06');
 });
+
+test('removing one dish removes its day override and shifts later recipe overrides', async () => {
+  const { removeMenuDish } = await import('../../frontend/src/lib/menuOperations.js');
+  const document = {
+    menus: { Week: { Breakfast: [['Porridge', 'Eggs', 'Fruit']] } },
+    menuOverrides: {
+      'Week|Breakfast|0|0': { lines: [{ item: 1 }] },
+      'Week|Breakfast|0|1': { lines: [{ item: 2 }] },
+      'Week|Breakfast|0|2': { lines: [{ item: 3 }] },
+    },
+  };
+  const updated = removeMenuDish(document, 'Week', 'Breakfast', 0, 1);
+  assert.deepEqual(updated.menus.Week.Breakfast[0], ['Porridge', 'Fruit']);
+  assert.equal(updated.menuOverrides['Week|Breakfast|0|1'].lines[0].item, 3);
+  assert.equal(updated.menuOverrides['Week|Breakfast|0|0'].lines[0].item, 1);
+  assert.equal(updated.menuOverrides['Week|Breakfast|0|2'], undefined);
+});
+
+test('deleting a dish everywhere removes menu occurrences, overrides and its master recipe', async () => {
+  const { deleteDishEverywhere } = await import('../../frontend/src/lib/menuOperations.js');
+  const document = {
+    menus: { A: { Breakfast: [['Eggs', 'Toast', ' eggs ']] }, B: { Dinner: [['Soup']] } },
+    recipes: { Eggs: { yield: 2, lines: [] }, Soup: { yield: 5, lines: [] } },
+    menuOverrides: { 'A|Breakfast|0|0': { yield: 1 }, 'A|Breakfast|0|2': { yield: 1 } },
+  };
+  const updated = deleteDishEverywhere(document, 'eggs');
+  assert.deepEqual(updated.menus.A.Breakfast[0], ['Toast']);
+  assert.equal(updated.menuOverrides['A|Breakfast|0|0'], undefined);
+  assert.equal(updated.menuOverrides['A|Breakfast|0|2'], undefined);
+  assert.equal(updated.recipes.Eggs, undefined);
+  assert.ok(updated.recipes.Soup);
+});
