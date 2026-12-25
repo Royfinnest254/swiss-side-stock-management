@@ -1,8 +1,10 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import api from '../lib/api';
 import { 
   LayoutDashboard, CookingPot, Flower2, ShoppingBag, 
   Dumbbell, Truck, WashingMachine, BarChart3, ListChecks, 
-  Users, Trash2, ClipboardList, Home, X, Folder, Settings, Activity, ShoppingCart
+  Users, Trash2, ClipboardList, Home, X, Folder, Settings, Activity, ShoppingCart, Link2
 } from 'lucide-react';
 
 const MENU_ITEMS = [
@@ -17,6 +19,7 @@ const MENU_ITEMS = [
   { label: 'Needs', path: '/needs', icon: ClipboardList },
   { label: 'Weekly Shopping', path: '/kitchen-planning', icon: ShoppingCart },
   { label: 'Daily Entry', path: '/daily-entry', icon: ListChecks },
+  { label: 'Item Matching', path: '/item-matching', icon: Link2 },
   { label: 'General Supplies', path: '/general-supplies', icon: Folder },
   { label: 'Usage Tracking', path: '/usage-tracking', icon: Activity },
   { label: 'Reports', path: '/reports', icon: BarChart3 },
@@ -31,6 +34,16 @@ const ADMIN_ITEMS = [
 
 export default function Sidebar({ setSidebarOpen, isMobile, preview = false, onPreviewNavigate, activePreview }) {
   const role = preview ? 'admin' : localStorage.getItem('swiss_side_role');
+  const location = useLocation();
+  const [unmatchedCount, setUnmatchedCount] = useState(0);
+  useEffect(() => {
+    if (preview) return undefined;
+    let active = true;
+    api.get('/daily-entry/item-matching/pending-count').then(result => {
+      if (active) setUnmatchedCount(Number(result.count) || 0);
+    }).catch(() => { if (active) setUnmatchedCount(0); });
+    return () => { active = false; };
+  }, [location.pathname, preview]);
 
   const navItemClass = ({ isActive }) => `
     flex items-center gap-2.5 px-4 h-[48px] transition-all duration-300 rounded-xl group relative
@@ -85,6 +98,7 @@ export default function Sidebar({ setSidebarOpen, isMobile, preview = false, onP
             })() : <NavLink to={item.path} className={navItemClass} onClick={() => isMobile && setSidebarOpen(false)}>
               <item.icon size={18} className="flex-shrink-0" />
               <span className={`text-[13px] font-bold uppercase tracking-wide ${isMobile ? 'block' : 'hidden lg:block'}`}>{item.label}</span>
+              {item.path === '/item-matching' && unmatchedCount > 0 && <span className="ml-auto min-w-5 rounded-full bg-amber-100 px-1.5 py-0.5 text-center text-[10px] font-black text-amber-900">{unmatchedCount}</span>}
             </NavLink>}
           </div>
         ))}

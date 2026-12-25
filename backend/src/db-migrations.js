@@ -377,6 +377,132 @@ async function runAutoMigrations() {
       CONSTRAINT fk_usage_entries_tracker FOREIGN KEY (tracker_id) REFERENCES usage_trackers(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
 
+    // Receipt matching, canonical stock units and the relational recipe model.
+    // These additions are deliberately additive so existing stock and workspace data remain valid.
+    await pool.query(`CREATE TABLE IF NOT EXISTS inventory_suppliers (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      name VARCHAR(180) NOT NULL,
+      normalized_name VARCHAR(180) NOT NULL,
+      is_active TINYINT(1) NOT NULL DEFAULT 1,
+      created_by BIGINT UNSIGNED NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_inventory_supplier_normalized_name (normalized_name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS item_supplier_aliases (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      supplier_id BIGINT UNSIGNED NULL,
+      supplier_scope BIGINT UNSIGNED NOT NULL DEFAULT 0,
+      raw_name VARCHAR(180) NOT NULL,
+      normalized_name VARCHAR(180) NOT NULL,
+      department VARCHAR(64) NOT NULL,
+      purchase_unit VARCHAR(50) NULL,
+      conversion_factor DECIMAL(14,4) NOT NULL DEFAULT 1,
+      target_source_table VARCHAR(64) NOT NULL,
+      target_item_id BIGINT UNSIGNED NOT NULL,
+      created_by BIGINT UNSIGNED NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_supplier_alias_scope (supplier_scope, normalized_name, department),
+      KEY ix_supplier_alias_raw_name (raw_name),
+      KEY ix_supplier_alias_normalized_name (normalized_name),
+      KEY ix_supplier_alias_target (target_source_table, target_item_id),
+      CONSTRAINT fk_supplier_alias_supplier FOREIGN KEY (supplier_id) REFERENCES inventory_suppliers(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    await addColumnIfMissing('item_supplier_aliases', 'purchase_unit', 'VARCHAR(50) NULL');
+    await addColumnIfMissing('item_supplier_aliases', 'conversion_factor', 'DECIMAL(14,4) NOT NULL DEFAULT 1');
+
+    if (await tableExists('inventory_receipts')) {
+      await addColumnIfMissing('inventory_receipts', 'supplier_id', 'BIGINT UNSIGNED NULL');
+      await addColumnIfMissing('inventory_receipts', 'payment_method', 'VARCHAR(40) NULL');
+      await addColumnIfMissing('inventory_receipts', 'notes', 'TEXT NULL');
+      await addColumnIfMissing('inventory_receipts', 'edited_count', 'INT UNSIGNED NOT NULL DEFAULT 0');
+      await addColumnIfMissing('inventory_receipts', 'last_edited_by', 'BIGINT UNSIGNED NULL');
+      await addColumnIfMissing('inventory_receipts', 'last_edited_at', 'DATETIME NULL');
+    }
+    if (await tableExists('inventory_receipt_lines')) {
+      await addColumnIfMissing('inventory_receipt_lines', 'match_status', "VARCHAR(24) NOT NULL DEFAULT 'MATCHED'");
+      await addColumnIfMissing('inventory_receipt_lines', 'raw_receipt_name', 'VARCHAR(180) NULL');
+      await addColumnIfMissing('inventory_receipt_lines', 'matched_department', 'VARCHAR(64) NULL');
+      await addColumnIfMissing('inventory_receipt_lines', 'suggested_department', 'VARCHAR(64) NULL');
+      await addColumnIfMissing('inventory_receipt_lines', 'matched_item_id', 'BIGINT UNSIGNED NULL');
+      await addColumnIfMissing('inventory_receipt_lines', 'edited_count', 'INT UNSIGNED NOT NULL DEFAULT 0');
+      await addColumnIfMissing('inventory_receipt_lines', 'last_edited_by', 'BIGINT UNSIGNED NULL');
+      await addColumnIfMissing('inventory_receipt_lines', 'last_edited_at', 'DATETIME NULL');
+      await addColumnIfMissing('inventory_receipt_lines', 'conversion_factor', 'DECIMAL(14,4) NOT NULL DEFAULT 1');
+      await addColumnIfMissing('inventory_receipt_lines', 'converted_stock_quantity', 'DECIMAL(14,4) NULL');
+      await addColumnIfMissing('inventory_receipt_lines', 'is_posted', 'TINYINT(1) NOT NULL DEFAULT 0');
+      try {
+        await pool.query("UPDATE inventory_receipt_lines SET raw_receipt_name=extracted_name WHERE raw_receipt_name IS NULL");
+        await pool.query("UPDATE inventory_receipt_lines SET matched_item_id=inventory_item_id WHERE matched_item_id IS NULL AND inventory_item_id IS NOT NULL");
+        await pool.query("UPDATE inventory_receipt_lines SET match_status=CASE WHEN is_excluded=1 THEN 'EXCLUDED' WHEN inventory_item_id IS NULL THEN 'UNLISTED' ELSE 'MATCHED' END");
+        await pool.query("UPDATE inventory_receipt_lines l JOIN inventory_receipts r ON r.id=l.receipt_id SET l.is_posted=1 WHERE r.status='posted' AND l.match_status='MATCHED'");
+        await pool.query("UPDATE inventory_receipt_lines SET converted_stock_quantity=accepted_quantity WHERE converted_stock_quantity IS NULL AND accepted_quantity IS NOT NULL");
+        await pool.query("UPDATE inventory_receipt_lines SET matched_department=CASE source_table WHEN 'kitchen_items' THEN 'Kitchen' WHEN 'shop_items' THEN 'Shop' WHEN 'laundry_items' THEN 'Laundry' WHEN 'spa_items' THEN 'Spa' WHEN 'gym_inventory' THEN 'Gym' WHEN 'supplies_items' THEN 'Supplies' WHEN 'general_supplies' THEN 'General Supplies' ELSE matched_department END WHERE matched_department IS NULL");
+        await pool.query("UPDATE inventory_receipt_lines SET suggested_department=matched_department WHERE suggested_department IS NULL AND matched_department IS NOT NULL");
+      } catch (err) {
+        console.error('[AutoMigration ERROR] Failed to backfill receipt matching fields:', err.message);
+      }
+    }
+    const unitTables = ['kitchen_items', 'shop_items', 'laundry_items', 'spa_items', 'gym_inventory', 'supplies_items', 'general_supplies'];
+    for (const table of unitTables) {
+      if (!(await tableExists(table))) continue;
+      await addColumnIfMissing(table, 'base_unit', 'VARCHAR(30) NULL');
+      await addColumnIfMissing(table, 'default_purchase_unit', 'VARCHAR(50) NULL');
+      await addColumnIfMissing(table, 'conversion_factor', 'DECIMAL(14,4) NOT NULL DEFAULT 1');
+      try { await pool.query(`UPDATE \`${table}\` SET base_unit=unit WHERE base_unit IS NULL OR base_unit=''`); }
+      catch (err) { console.error(`[AutoMigration ERROR] Failed to set ${table}.base_unit:`, err.message); }
+    }
+    await pool.query(`CREATE TABLE IF NOT EXISTS recipes (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      name VARCHAR(180) NOT NULL,
+      normalized_name VARCHAR(180) NOT NULL,
+      category VARCHAR(80) NULL,
+      base_servings DECIMAL(12,3) NOT NULL DEFAULT 1,
+      notes TEXT NULL,
+      is_sub_recipe TINYINT(1) NOT NULL DEFAULT 0,
+      created_by BIGINT UNSIGNED NULL,
+      updated_by BIGINT UNSIGNED NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_recipe_normalized_name (normalized_name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS recipe_ingredients (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      recipe_id BIGINT UNSIGNED NOT NULL,
+      source_table VARCHAR(64) NOT NULL DEFAULT 'kitchen_items',
+      inventory_item_id BIGINT UNSIGNED NOT NULL,
+      quantity DECIMAL(14,4) NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_recipe_ingredient (recipe_id, source_table, inventory_item_id),
+      CONSTRAINT fk_recipe_ingredient_recipe FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS menu_slots (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      workspace_menu_name VARCHAR(120) NOT NULL,
+      menu_date DATE NULL,
+      meal_type VARCHAR(20) NOT NULL,
+      dish_index SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+      recipe_id BIGINT UNSIGNED NULL,
+      guest_group_id VARCHAR(80) NOT NULL DEFAULT 'Main Camp',
+      guest_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+      override_json LONGTEXT NULL,
+      updated_by BIGINT UNSIGNED NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_menu_slot (workspace_menu_name, menu_date, meal_type, dish_index, guest_group_id),
+      KEY ix_menu_slot_recipe (recipe_id),
+      CONSTRAINT fk_menu_slot_recipe FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS menu_week_templates (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      name VARCHAR(120) NOT NULL,
+      guest_group_id VARCHAR(80) NOT NULL DEFAULT 'Main Camp',
+      document LONGTEXT NOT NULL,
+      created_by BIGINT UNSIGNED NULL,
+      updated_by BIGINT UNSIGNED NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_week_template_name_group (name, guest_group_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
     console.log('[AutoMigration] Schema health alignment finished successfully.');
   } catch (err) {
     console.error('[AutoMigration FATAL ERROR]', err.message);

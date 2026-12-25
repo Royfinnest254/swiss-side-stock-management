@@ -27,6 +27,7 @@ const Initialize = lazy(() => import('./pages/Initialize'));
 const Settings = lazy(() => import('./pages/Settings'));
 const UsageTracking = lazy(() => import('./pages/UsageTracking'));
 const DailyEntry = lazy(() => import('./pages/DailyEntry'));
+const ItemMatchingHub = lazy(() => import('./pages/ItemMatchingHub'));
 const KitchenPlanning = lazy(() => import('./pages/KitchenPlanning'));
 const SystemPreview = import.meta.env.DEV ? lazy(() => import('./pages/SystemPreview')) : null;
 
@@ -96,6 +97,7 @@ export default function App() {
           <Route path="needs" element={<ErrorBoundary><Needs /></ErrorBoundary>} />
           <Route path="stock-planning" element={<Navigate to="/kitchen-planning" replace />} />
           <Route path="daily-entry" element={<ErrorBoundary><DailyEntry /></ErrorBoundary>} />
+          <Route path="item-matching" element={<ErrorBoundary><ItemMatchingHub /></ErrorBoundary>} />
           <Route path="kitchen-planning" element={<ErrorBoundary><KitchenPlanning /></ErrorBoundary>} />
           <Route path="general-supplies" element={<ErrorBoundary><GeneralSupplies /></ErrorBoundary>} />
           <Route path="reports" element={<ErrorBoundary><Reports /></ErrorBoundary>} />

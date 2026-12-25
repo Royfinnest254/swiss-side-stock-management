@@ -3,6 +3,7 @@ import api from '../lib/api';
 import toast from 'react-hot-toast';
 import Modal from '../components/Modal';
 import InventoryQuantityFields from '../components/InventoryQuantityFields';
+import PurchaseConversionFields from '../components/PurchaseConversionFields';
 import InventoryBehaviorFields from '../components/InventoryBehaviorFields';
 import InformationalKgField from '../components/InformationalKgField';
 import StaffMemberInput, { getDefaultStaffMemberName } from '../components/StaffMemberInput';
@@ -45,7 +46,7 @@ export default function Spa() {
     is_folder: false,
     parent_id: null,
     classification: '',
-    unit_price: '', kg_on_hand: ''
+    unit_price: '', kg_on_hand: '', base_unit: '', default_purchase_unit: '', conversion_factor: '1'
   });
 
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -116,7 +117,7 @@ export default function Spa() {
       is_folder: itemForm.is_folder ? 1 : 0,
       parent_id: itemForm.parent_id || null,
       classification: itemForm.classification || null,
-      unit_price: itemForm.is_folder ? null : (itemForm.unit_price !== '' ? parseFloat(itemForm.unit_price) : null), kg_on_hand: itemForm.is_folder ? null : itemForm.kg_on_hand
+      unit_price: itemForm.is_folder ? null : (itemForm.unit_price !== '' ? parseFloat(itemForm.unit_price) : null), kg_on_hand: itemForm.is_folder ? null : itemForm.kg_on_hand, base_unit: itemForm.is_folder ? null : (itemForm.base_unit || itemForm.unit), default_purchase_unit: itemForm.is_folder ? null : (itemForm.default_purchase_unit || itemForm.unit), conversion_factor: itemForm.is_folder ? 1 : Number(itemForm.conversion_factor || 1)
     };
     try {
       let savedItemId = itemModal.data?.id;
@@ -290,7 +291,7 @@ export default function Spa() {
           : folderNavigation.getVisibleItems(filtered, '');
   const openNewItemModal = () => {
     setStaffMemberName(getDefaultStaffMemberName());
-    setItemForm({ name: '', category: 'Product', quantity: 0, unit: 'pcs', reorder_level: 5, notes: '', is_folder: false, parent_id: (folderNavigation.currentFolder?.id || null), classification: '', unit_price: '', kg_on_hand: '' });
+    setItemForm({ name: '', category: 'Product', quantity: 0, unit: 'pcs', reorder_level: 5, notes: '', is_folder: false, parent_id: (folderNavigation.currentFolder?.id || null), classification: '', unit_price: '', kg_on_hand: '', base_unit: '', default_purchase_unit: '', conversion_factor: '1' });
     setItemModal({ open: true, mode: 'add', data: null });
   };
   const openNewFolderModal = () => {
@@ -464,7 +465,7 @@ export default function Spa() {
                                     is_folder: false,
                                     parent_id: item.id,
                                     classification: '',
-                                    unit_price: '', kg_on_hand: ''
+                                    unit_price: '', kg_on_hand: '', base_unit: '', default_purchase_unit: '', conversion_factor: '1'
                                   });
                                   setItemModal({ open: true, mode: 'add', data: null });
                                 }}
@@ -492,7 +493,7 @@ export default function Spa() {
                                 is_folder: !!item.is_folder,
                                 parent_id: item.parent_id || null,
                                 classification: item.classification || '',
-                                unit_price: item.unit_price != null ? item.unit_price : '', kg_on_hand: item.kg_on_hand ?? ''
+                                unit_price: item.unit_price != null ? item.unit_price : '', kg_on_hand: item.kg_on_hand ?? '', base_unit: item.base_unit || item.unit || '', default_purchase_unit: item.default_purchase_unit || item.unit || '', conversion_factor: item.conversion_factor ?? 1
                               });
                               setStaffMemberName(getDefaultStaffMemberName());
                               setItemModal({ open: true, mode: 'edit', data: item });
@@ -837,6 +838,12 @@ export default function Spa() {
                   <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Unit</label>
                   <input className="input-field" value={itemForm.unit} onChange={e => setItemForm({...itemForm, unit: e.target.value})} required placeholder="pcs, ml, liters" />
                 </div>
+                {!itemForm.is_folder && inventoryBehavior.item_type !== 'tracked' && <PurchaseConversionFields
+                  baseUnit={itemForm.base_unit || itemForm.unit}
+                  purchaseUnit={itemForm.default_purchase_unit || itemForm.unit}
+                  factor={itemForm.conversion_factor || '1'}
+                  onChange={patch => setItemForm(current => ({ ...current, ...patch }))}
+                />}
                 {inventoryBehavior.item_type === 'stocked' && <InventoryQuantityFields
                   quantity={itemForm.quantity}
                   openedQuantityRemaining={itemForm.opened_quantity_remaining}
