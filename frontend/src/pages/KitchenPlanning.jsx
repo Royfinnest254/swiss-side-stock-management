@@ -4,6 +4,8 @@ import liveApi, { getApiErrorMessage } from '../lib/api';
 import { previewApi } from '../lib/kitchenPlanningPreviewApi';
 import { downloadTemplate } from '../lib/excelTemplates';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
+import SmartItemCombobox from '../components/SmartItemCombobox';
+import { cloneMenuMonth, swapMenuWeeks } from '../lib/menuOperations';
 
 const days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const meals=['Breakfast','Lunch','Dinner'];
@@ -36,14 +38,22 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
   const [newName,setNewName]=useState('');
   const [selectedMonth,setSelectedMonth]=useState('');
   const [monthToAdd,setMonthToAdd]=useState('');
+  const [cloneSourceMonth,setCloneSourceMonth]=useState('');
   const [selectedDay,setSelectedDay]=useState(0);
   const [dish,setDish]=useState('');
+  const [recipeContext,setRecipeContext]=useState(null);
+  const [recipeScope,setRecipeScope]=useState('master');
+  const [templates,setTemplates]=useState([]);
+  const [templateName,setTemplateName]=useState('');
+  const [selectedTemplate,setSelectedTemplate]=useState('');
+  const [swapTarget,setSwapTarget]=useState('');
   const recipeEditorRef=useRef(null);
   const [dishSearch,setDishSearch]=useState('');
   const [start,setStart]=useState(monday);
   const [name,setName]=useState('Weekly shopping');
   const [newFolderName,setNewFolderName]=useState('');
   const [guestCount,setGuestCount]=useState(0);
+  const [guestGroup,setGuestGroup]=useState('Main Camp');
   const [overrides,setOverrides]=useState({});
   const [extras,setExtras]=useState([]);
   const [selectedDepartments,setSelectedDepartments]=useState([]);
@@ -63,8 +73,8 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
   async function reload() {
     setLoading(true);
     try {
-      const [w,i,p,c]=await Promise.all([api.get('/kitchen-planning/workspace'),api.get('/kitchen-planning/inventory'),api.get('/kitchen-planning/plans'),api.get('/kitchen-planning/counts')]);
-      setDoc(w.document);setVersion(w.version);setDirty(false);setItems(i.items);setPlans(p.plans);setSessions(c.sessions);
+      const [w,i,p,c,t]=await Promise.all([api.get('/kitchen-planning/workspace'),api.get('/kitchen-planning/inventory'),api.get('/kitchen-planning/plans'),api.get('/kitchen-planning/counts'),api.get('/kitchen-planning/week-templates').catch(()=>({templates:[]}))]);
+      setDoc(w.document);setVersion(w.version);setDirty(false);setItems(i.items);setPlans(p.plans);setSessions(c.sessions);setTemplates(t.templates||[]);
       const selectedMenu=w.document.menus[menu]?menu:'';
       setMenu(selectedMenu);
       setSelectedMonth(selectedMenu?(w.document.menuFolders?.[selectedMenu]||w.document.menuDates?.[selectedMenu]?.slice(0,7)||'not-set'):'');
@@ -90,7 +100,7 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
     try{const r=await api.put('/kitchen-planning/workspace',{document:doc,version});setVersion(r.version);setDirty(false);setMessage('Menus and recipes saved.');}
     catch(e){error(e);}finally{setBusy(false);}
   }
-  const inputs=()=>({menu,starts_on:start,ends_on:plus(start,6),guests:Array(7).fill(Math.max(0,Math.min(30,Math.floor(Number(guestCount)||0)))),covers:null,overrides,extras,departments:['Kitchen',...selectedDepartments],workspace_version:version});
+  const inputs=()=>({menu,starts_on:start,ends_on:plus(start,6),guests:Array(7).fill(Math.max(0,Math.min(30,Math.floor(Number(guestCount)||0)))),guest_group_id:guestGroup,covers:null,overrides,extras,departments:['Kitchen',...selectedDepartments],workspace_version:version});
   async function calculate() {
     if(dirty)return setMessage('Save your menu and recipe changes before calculating.');
     if(!menu||!start||Number.isNaN(Date.parse(start)))return setMessage('Select a menu and start date.');
@@ -116,7 +126,7 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
     setBusy(true);
     try{
       const created=await api.post('/kitchen-planning/plans/draft',{name:folderName,starts_on:week});
-      setPlanId(created.id);setName(folderName);setMenu('');setStart(week);setGuestCount(0);setSelectedDepartments([]);setOverrides({});setExtras([]);setSent(null);setResult(null);setNeedsCalc(false);setReady(false);setNewFolderName('');
+      setPlanId(created.id);setName(folderName);setMenu('');setStart(week);setGuestCount(0);setGuestGroup('Main Camp');setSelectedDepartments([]);setOverrides({});setExtras([]);setSent(null);setResult(null);setNeedsCalc(false);setReady(false);setNewFolderName('');
       setPlanDirty(false);
       const p=await api.get('/kitchen-planning/plans');setPlans(p.plans);setMessage('Folder created. Add the week details inside it.');
     }catch(e){error(e);}finally{setBusy(false);}
@@ -130,7 +140,7 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
     }catch(e){error(e);return false;}finally{setBusy(false);}
   }
   function resume(p) {
-    const i=p.inputs;setMenu(i.menu);setStart(i.starts_on);setGuestCount(Number(i.guests?.[0]||0));
+    const i=p.inputs;setMenu(i.menu);setStart(i.starts_on);setGuestCount(Number(i.guests?.[0]||0));setGuestGroup(i.guest_group_id||'Main Camp');
     const oldDepts=i.departments?.filter(d=>d!=='Kitchen');
     const lineDepts=(i.extras||[]).map(line=>items.find(item=>itemKey(item)===itemKey(line))?.department).filter(d=>d&&d!=='Kitchen');
     setSelectedDepartments([...new Set(oldDepts??lineDepts)]);
@@ -158,6 +168,13 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
     setSelectedMonth(monthToAdd);setMenu('');setStart(mondayDate);setSelectedDay(0);setMonthToAdd('');
     setMessage('Month folder added. Add its first week, then save changes.');
   };
+  function clonePastMonth(){
+    if(!selectedMonth||!cloneSourceMonth||cloneSourceMonth===selectedMonth)return setMessage('Choose a different month to copy.');
+    const result=cloneMenuMonth(doc,cloneSourceMonth,selectedMonth,monthLabel(selectedMonth));
+    if(!result.count)return setMessage('The selected month has no weeks to copy.');
+    editDoc(()=>result.document);
+    setMessage(`Copied ${result.count} week${result.count===1?'':'s'} from ${monthLabel(cloneSourceMonth)} into ${monthLabel(selectedMonth)}. Review the dates and save changes.`);
+  }
   const allDishes=[...new Set(Object.values(doc.menus).flatMap(m=>meals.flatMap(x=>m[x].flat())))].filter(Boolean).sort();
   const recipeDishes=[...new Set([...allDishes,...Object.keys(doc.recipes)])].sort();
   const shownRecipes=recipeDishes.filter(d=>d.toLowerCase().includes(dishSearch.trim().toLowerCase()));
@@ -171,8 +188,36 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
       setExtras(a=>a.filter(e=>next.includes(items.find(i=>itemKey(i)===itemKey(e))?.department)));
     });
   }
-  const recipe=doc.recipes[dish]||{yield:1,approved:false,lines:[]};
-  const updateRecipe=patch=>editDoc(d=>({...d,recipes:{...d.recipes,[dish]:{...recipe,...patch,approved:false}}}));
+  const recipeOverrideKey=recipeContext?[recipeContext.menu,recipeContext.meal,recipeContext.day,recipeContext.dishIndex].join('|'):'';
+  const recipe=(recipeScope==='day'&&recipeContext?doc.menuOverrides?.[recipeOverrideKey]:null)||doc.recipes[dish]||{yield:1,approved:false,lines:[]};
+  const updateRecipe=patch=>editDoc(d=>recipeScope==='day'&&recipeContext
+    ?({...d,menuOverrides:{...(d.menuOverrides||{}),[recipeOverrideKey]:{...recipe,...patch,approved:false}}})
+    :({...d,recipes:{...d.recipes,[dish]:{...recipe,...patch,approved:false}}}));
+  function openDayRecipe(mealName,dishName,dishIndex){setDish(dishName);setRecipeContext({menu,meal:mealName,day:selectedDay,dishIndex});setRecipeScope('day');setTab('Recipes');}
+  function switchRecipeScope(scope){
+    if(scope==='master')setRecipeContext(null);
+    setRecipeScope(scope);
+  }
+  async function saveWeekTemplate(){
+    const cleanName=templateName.trim()||menu;
+    if(!menuData||!cleanName)return setMessage('Enter a template name first.');
+    setBusy(true);try{const result=await api.post('/kitchen-planning/week-templates',{name:cleanName,guest_group_id:guestGroup||'Main Camp',document:menuData});setTemplates(current=>[result.template,...current.filter(row=>row.id!==result.template.id)]);setTemplateName('');setMessage('Week template saved.');}
+    catch(e){error(e);}finally{setBusy(false);}
+  }
+  function applyWeekTemplate(){
+    const template=templates.find(row=>Number(row.id)===Number(selectedTemplate));
+    if(!template||!menu)return setMessage('Choose a saved week template.');
+    if(!window.confirm(`Replace the menu in “${menu}” with “${template.name}”?`))return;
+    editDoc(d=>{
+      const prefix=menu+'|',menuOverrides={...(d.menuOverrides||{})};
+      for(const key of Object.keys(menuOverrides))if(key.startsWith(prefix))delete menuOverrides[key];
+      return {...d,menus:{...d.menus,[menu]:structuredClone(template.document)},menuOverrides};
+    });setMessage(`Template “${template.name}” applied to ${menu}. Save changes to keep it.`);
+  }
+  function swapWeekContents(){
+    if(!menu||!swapTarget||menu===swapTarget)return setMessage('Choose another week in this month to swap with.');
+    editDoc(d=>swapMenuWeeks(d,menu,swapTarget));setMessage(`The menu contents and day-specific recipe edits in “${menu}” and “${swapTarget}” were swapped. Save changes to keep it.`);
+  }
   const visible=items.filter(i=>(i.item_type||'stocked')==='stocked'&&(department==='All departments'||i.department===department));
   const countKey=i=>i.source_table+':'+i.id;
   async function postCounts() {
@@ -231,26 +276,29 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{menuMonths.map(m=><button key={m} onClick={()=>{setSelectedMonth(m);setMenu('');setSelectedDay(0);}} className="rounded-xl border p-4 text-left hover:border-[#A0604E] hover:bg-[#FFFCFA]"><strong className="block">{monthLabel(m)}</strong><span className="mt-1 block text-sm text-slate-500">{Object.keys(doc.menus).filter(w=>(doc.menuFolders?.[w]||doc.menuDates?.[w]?.slice(0,7)||'not-set')===m).length} saved weeks</span></button>)}</div>
         {!menuMonths.length&&<p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">No months yet. Create a month to start adding menu weeks.</p>}</>}
       {selectedMonth&&!menuData&&<div className="space-y-4"><div><p className="text-xs font-bold uppercase tracking-wide text-[#A0604E]">Month folder</p><h3 className="text-xl font-black">{monthLabel(selectedMonth)}</h3></div>
+        <div className="grid gap-2 rounded-xl bg-slate-50 p-3 sm:grid-cols-[1fr_auto] sm:items-end"><Label name="Copy weeks from a past month"><select className={field} value={cloneSourceMonth} onChange={e=>setCloneSourceMonth(e.target.value)}><option value="">Choose a saved month</option>{menuMonths.filter(month=>month!==selectedMonth&&Object.keys(doc.menus).some(week=>(doc.menuFolders?.[week]||doc.menuDates?.[week]?.slice(0,7)||'not-set')===month)).map(month=><option key={month} value={month}>{monthLabel(month)}</option>)}</select></Label><button type="button" className={secondary} disabled={!cloneSourceMonth||busy} onClick={clonePastMonth}>Clone past month</button><p className="text-xs text-slate-500 sm:col-span-2">Copies the source month’s saved week menus into this month. It does not overwrite the source.</p></div>
         <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"><Label name="Week name"><input className={field} value={newName} onChange={e=>setNewName(e.target.value)} placeholder="Type the week name"/></Label><Label name="Week starts"><input className={field} type="date" value={start} onChange={e=>setStart(weekStart(e.target.value))}/></Label><button className={primary} disabled={!newName.trim()} onClick={()=>addMenu()}>Add week</button></div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{weeksInMonth.map(w=><button key={w} type="button" onClick={()=>changeMenu(w)} className="rounded-xl border p-4 text-left hover:border-[#A0604E] hover:bg-[#FFFCFA]"><strong className="block">{w}</strong><span className="mt-1 block text-sm text-slate-500">Starts {doc.menuDates?.[w]||'date not set'}</span></button>)}</div>
         {!weeksInMonth.length&&<p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">This month has no weeks yet. Add the first week above.</p>}</div>}
       {menuData&&<div className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-[#A0604E]">{monthLabel(selectedMonth)}</p><h3 className="text-xl font-black">{menu}</h3><p className="text-sm text-slate-500">Week starts {doc.menuDates?.[menu]||start}</p></div><button className={secondary} onClick={()=>setMenu('')}>Back to weeks</button></div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">{days.map((d,i)=>{const count=meals.reduce((total,m)=>total+(menuData[m][i]||[]).filter(x=>x.trim()).length,0);return <button key={d} type="button" className={(selectedDay===i?primary:secondary)+' min-h-[68px] flex-col gap-0.5 text-center'} onClick={()=>setSelectedDay(i)}><span className="block">{d}</span><span className="block text-xs opacity-75">{plus(doc.menuDates?.[menu]||start,i)}</span><span className="block text-xs">{count} dish{count===1?'':'es'}</span></button>;})}</div>
-        <div className="rounded-xl border p-4"><h4 className="mb-3 text-lg font-bold">{days[selectedDay]}</h4><div className="grid gap-3 md:grid-cols-3">{meals.map(m=><Label key={m} name={m}><textarea aria-label={m+' '+days[selectedDay]} className="min-h-36 w-full rounded-xl border border-slate-300 bg-white p-3 leading-6 focus:border-[#704538] focus:outline-none focus:ring-2 focus:ring-[#704538]/15" rows={5} value={menuData[m][selectedDay].join('\n')} placeholder="Type dishes here" onChange={e=>{const lines=e.target.value.split('\n');editDoc(doc=>({...doc,menus:{...doc.menus,[menu]:{...doc.menus[menu],[m]:doc.menus[menu][m].map((v,j)=>j===selectedDay?lines:v)}}}));}}/></Label>)}</div></div>
+        <div className="rounded-xl border p-4"><h4 className="mb-3 text-lg font-bold">{days[selectedDay]}</h4><div className="grid gap-3 md:grid-cols-3">{meals.map(m=><div key={m}><Label name={m}><textarea aria-label={m+' '+days[selectedDay]} className="min-h-36 w-full rounded-xl border border-slate-300 bg-white p-3 leading-6 focus:border-[#704538] focus:outline-none focus:ring-2 focus:ring-[#704538]/15" rows={5} value={menuData[m][selectedDay].join('\n')} placeholder="Type dishes here" onChange={e=>{const lines=e.target.value.split('\n');editDoc(doc=>{const previous=doc.menus[menu][m][selectedDay]||[],menuOverrides={...(doc.menuOverrides||{})},prefix=[menu,m,selectedDay].join('|')+'|';for(const key of Object.keys(menuOverrides)){if(!key.startsWith(prefix))continue;const index=Number(key.slice(prefix.length));if(String(previous[index]||'').trim().toLocaleLowerCase()!==String(lines[index]||'').trim().toLocaleLowerCase())delete menuOverrides[key];}return {...doc,menuOverrides,menus:{...doc.menus,[menu]:{...doc.menus[menu],[m]:doc.menus[menu][m].map((v,j)=>j===selectedDay?lines:v)}}};});}}/></Label><div className="mt-2 space-y-1">{(menuData[m][selectedDay]||[]).map((dishName,dishIndex)=>dishName.trim()?<button type="button" key={dishIndex} className="block w-full rounded-lg bg-[#FFF8F4] px-2 py-1.5 text-left text-xs font-bold text-[#704538] hover:bg-[#F7EEE9]" onClick={()=>openDayRecipe(m,dishName,dishIndex)}>Edit ingredients for {dishName}</button>:null)}</div></div>)}</div>
+        <div className="mt-4 grid gap-2 rounded-xl bg-slate-50 p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"><Label name="Swap menu contents with another week"><select className={field} value={swapTarget} onChange={e=>setSwapTarget(e.target.value)}><option value="">Choose another week</option>{weeksInMonth.filter(week=>week!==menu).map(week=><option key={week} value={week}>{week}</option>)}</select></Label><span className="text-xs text-slate-500">This swaps the meals while keeping each week’s name and date.</span><button type="button" disabled={!swapTarget||busy} className={secondary} onClick={swapWeekContents}>Swap weeks</button></div>
+        <div className="grid gap-2 rounded-xl bg-slate-50 p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"><Label name="Saved week template"><select className={field} value={selectedTemplate} onChange={e=>setSelectedTemplate(e.target.value)}><option value="">Choose a saved template</option>{templates.map(template=><option key={template.id} value={template.id}>{template.name}</option>)}</select></Label><Label name="New template name"><input className={field} value={templateName} onChange={e=>setTemplateName(e.target.value)} placeholder={menu}/></Label><div className="flex gap-2"><button type="button" disabled={!selectedTemplate||busy} className={secondary} onClick={applyWeekTemplate}>Use template</button><button type="button" disabled={busy} className={secondary} onClick={saveWeekTemplate}>Save template</button></div></div></div>
         <div className="flex flex-wrap items-start gap-2"><details className="min-w-40"><summary className={primary+' cursor-pointer list-none'}>Download ▾</summary><div className="mt-2 grid min-w-40 rounded-xl border border-[#E7D9D1] bg-white p-1 shadow-sm"><button type="button" className="min-h-12 rounded-lg px-4 py-3 text-left text-sm font-bold text-[#704538] hover:bg-[#FFF8F3]" disabled={dirty} onClick={()=>downloadPdf('menu-pdf?name='+encodeURIComponent(menu),'Swiss-Side-menu')}>Download PDF</button><button type="button" className="min-h-12 rounded-lg px-4 py-3 text-left text-sm font-bold text-[#704538] hover:bg-[#FFF8F3]" onClick={()=>downloadTemplate('Swiss-Side-menu',{title:menu,details:['Month: '+monthLabel(selectedMonth),'Week: '+(doc.menuDates?.[menu]||start)],headers:['Day / Date','Breakfast','Lunch','Dinner'],rows:days.map((d,i)=>[d+' · '+plus(doc.menuDates?.[menu]||start,i),...meals.map(m=>(menuData[m][i]||[]).filter(Boolean).join('\n'))]),widths:[26,38,38,38],instructions:['Use this saved menu as your weekly reference.']})}>Download Excel</button></div></details>{dirty&&<button disabled={busy} className={primary} onClick={saveLibrary}>Save changes</button>}</div></div>}
     </section>}
     {!countsOnly&&tab==='Recipes'&&<section className={card}><h2 className="text-xl font-black">Recipes and dishes</h2>
       <p className="text-sm text-slate-600">Search for a dish, open it, then review or update the ingredients and amounts.</p>
       <Label name="Search dishes"><input className={field} type="search" value={dishSearch} onChange={e=>setDishSearch(e.target.value)} placeholder="Type part of a dish name"/></Label>
-      {dish&&<div ref={recipeEditorRef} tabIndex={-1} className="scroll-mt-6 space-y-3 rounded-xl border border-[#E8DED9] bg-[#FFFCFA] p-4"><div><p className="text-xs font-bold uppercase tracking-wide text-[#A0604E]">Editing dish</p><h3 className="text-xl font-black">{dish}</h3><p className="text-sm text-slate-600">Change the ingredients or amounts below, then save changes.</p></div><Label name="How many servings does this recipe make?"><input className={field} type="number" min="1" value={recipe.yield} onChange={e=>updateRecipe({yield:Math.max(1,Number(e.target.value))})}/></Label>
+      {dish&&<div ref={recipeEditorRef} tabIndex={-1} className="scroll-mt-6 space-y-3 rounded-xl border border-[#E8DED9] bg-[#FFFCFA] p-4"><div><p className="text-xs font-bold uppercase tracking-wide text-[#A0604E]">Editing dish</p><h3 className="text-xl font-black">{dish}</h3><p className="text-sm text-slate-600">Choose whether this edit changes just this menu day or the master recipe used elsewhere.</p>{recipeContext&&<div className="mt-3 flex flex-wrap gap-2"><button type="button" className={recipeScope==='day'?primary:secondary} onClick={()=>switchRecipeScope('day')}>Update only {days[recipeContext.day]}</button><button type="button" className={recipeScope==='master'?primary:secondary} onClick={()=>switchRecipeScope('master')}>Update master recipe everywhere</button></div>}{recipeScope==='day'&&recipeContext&&<p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs">These ingredient changes apply only to {days[recipeContext.day]} in {recipeContext.menu}.</p>}</div><Label name="How many servings does this recipe make?"><input className={field} type="number" min="1" value={recipe.yield} onChange={e=>updateRecipe({yield:Math.max(1,Number(e.target.value))})}/></Label>
       <p className="text-sm font-bold text-slate-700">Ingredients used for this dish</p>
-      {recipe.lines.map((l,i)=><div key={i} className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_140px_auto] sm:items-end"><Label name="Ingredient"><select aria-label="Ingredient" className={field} value={l.item} onChange={e=>updateRecipe({lines:recipe.lines.map((v,j)=>j===i?{...v,item:Number(e.target.value)}:v)})}>{kitchen.map(x=><option key={x.id} value={x.id}>{x.name} ({x.unit})</option>)}</select></Label>
+      {recipe.lines.map((l,i)=><div key={i} className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_140px_auto] sm:items-end"><Label name="Kitchen ingredient"><SmartItemCombobox items={kitchen} department="Kitchen" value={kitchen.find(x=>Number(x.id)===Number(l.item))?.name||''} placeholder="Search Kitchen ingredients" onSelect={item=>updateRecipe({lines:recipe.lines.map((v,j)=>j===i?{...v,item:Number(item.id)}:v)})}/></Label>
       <Label name="Amount used"><input aria-label="Amount used" className={field} type="number" min="0" step="any" value={l.qty} onChange={e=>updateRecipe({lines:recipe.lines.map((v,j)=>j===i?{...v,qty:Number(e.target.value)}:v)})}/></Label>
       <button type="button" className={secondary} onClick={()=>updateRecipe({lines:recipe.lines.filter((_,j)=>j!==i)})}>Remove</button></div>)}
       <button type="button" disabled={!kitchen.length} className={secondary} onClick={()=>updateRecipe({lines:[...recipe.lines,{item:Number(kitchen[0].id),qty:0}]})}>Add Kitchen ingredient</button>
-      <label className="flex gap-2 text-sm"><input type="checkbox" checked={recipe.approved} disabled={!recipe.lines.length||recipe.lines.some(l=>!(l.qty>0))} onChange={e=>editDoc(d=>({...d,recipes:{...d.recipes,[dish]:{...recipe,approved:e.target.checked}}}))}/> A chef has checked these ingredient amounts and serving size</label>
+      <label className="flex gap-2 text-sm"><input type="checkbox" checked={recipe.approved} disabled={!recipe.lines.length||recipe.lines.some(l=>!(l.qty>0))} onChange={e=>updateRecipe({approved:e.target.checked})}/> A chef has checked these ingredient amounts and serving size</label>
       <p className="text-xs text-slate-500">Enter the amount of each ingredient used to make the number of servings above. Add missing ingredients in Kitchen first.</p></div>}
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{shownRecipes.map(d=>{const r=doc.recipes[d];return <button type="button" key={d} aria-pressed={dish===d} onClick={()=>setDish(d)} className={"rounded-xl border p-3 text-left transition "+(dish===d?"border-[#A0604E] bg-[#FFF8F4] shadow-sm ring-2 ring-[#A0604E]/20":"border-slate-200 bg-white hover:border-[#A0604E]")}><strong className="block text-base">{d}</strong><span className="mt-1 block text-xs text-slate-500">{r?r.lines.length+" ingredients · makes "+r.yield+" servings":"Recipe details not entered"}</span><span className={"mt-2 inline-block rounded-full px-2 py-1 text-xs font-bold "+(r?.approved?"bg-emerald-50 text-emerald-800":"bg-amber-50 text-amber-800")}>{r?.approved?"Chef checked":"Needs a recipe check"}</span></button>;})}</div>
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{shownRecipes.map(d=>{const r=doc.recipes[d];const currentMonth=selectedMonth||new Date().toISOString().slice(0,7);const uses=Object.entries(doc.menus).reduce((total,[week,weekMenu])=>{const month=doc.menuFolders?.[week]||doc.menuDates?.[week]?.slice(0,7);if(month!==currentMonth)return total;return total+meals.reduce((count,meal)=>count+weekMenu[meal].flat().filter(item=>item.trim().toLocaleLowerCase()===d.toLocaleLowerCase()).length,0);},0);const similar=Object.keys(doc.recipes).filter(name=>name!==d&&name.toLocaleLowerCase().includes(dishSearch.trim().toLocaleLowerCase())&&dishSearch.trim().length>=3);return <button type="button" key={d} aria-pressed={dish===d} onClick={()=>{setDish(d);setRecipeContext(null);setRecipeScope('master');}} className={"rounded-xl border p-3 text-left transition "+(dish===d?"border-[#A0604E] bg-[#FFF8F4] shadow-sm ring-2 ring-[#A0604E]/20":"border-slate-200 bg-white hover:border-[#A0604E]")}><strong className="block text-base">{d}</strong><span className="mt-1 block text-xs text-slate-500">{r?r.lines.length+" ingredients · makes "+r.yield+" servings":"Recipe details not entered"} · Used {uses}x this month</span><span className={"mt-2 inline-block rounded-full px-2 py-1 text-xs font-bold "+(r?.approved?"bg-emerald-50 text-emerald-800":"bg-amber-50 text-amber-800")}>{r?.approved?"Chef checked":"Needs a recipe check"}</span>{similar.length>0&&<span className="mt-2 block text-[11px] text-amber-800">Check for a similarly named dish: {similar.slice(0,2).join(', ')}</span>}</button>;})}</div>
       {!shownRecipes.length&&<p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">No dishes match that search. Add the dish in a menu first, then come back here to enter its ingredients.</p>}
       <button disabled={!dirty||busy} className={primary} onClick={saveLibrary}>Save changes</button>
     </section>}
@@ -261,9 +309,10 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
     {!countsOnly&&tab==='Weekly shopping'&&!!planId&&<section className="space-y-4">
       <div className={card}><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-[#A0604E]">Weekly folder</p><h2 className="text-xl font-black">{name}</h2></div><button className={secondary} disabled={busy} onClick={backToFolders}>All folders</button></div>
       <p className="text-sm text-slate-600">Choose the week’s menu, enter guest numbers for each day, then select any extra departments needed. Latest stock count: {sessions.length?sessions.reduce((a,s)=>s.counted_on>a?s.counted_on:a,''):'No count recorded'}.</p>
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       <Label name="Folder name"><input className={field} value={name} disabled={!!sent} onChange={e=>{setName(e.target.value);setPlanDirty(true);}}/></Label>
-      <Label name="Menu week"><select className={field} value={menu} disabled={!!sent} onChange={e=>changeMenu(e.target.value)}><option value="">Choose a saved menu week</option>{Object.keys(doc.menus).map(m=><option key={m} value={m}>{m} · {doc.menuDates?.[m]||'date not set'}</option>)}</select></Label></div>
+      <Label name="Menu week"><select className={field} value={menu} disabled={!!sent} onChange={e=>changeMenu(e.target.value)}><option value="">Choose a saved menu week</option>{Object.keys(doc.menus).map(m=><option key={m} value={m}>{m} · {doc.menuDates?.[m]||'date not set'}</option>)}</select></Label>
+      <Label name="Guest group / location"><input className={field} maxLength={80} value={guestGroup} disabled={!!sent} onChange={e=>editInput(()=>setGuestGroup(e.target.value))} placeholder="Main Camp" /></Label></div>
       {menu&&<p className="text-sm text-slate-600">Week dates: {start} to {plus(start,6)}</p>}
       <div className="max-w-sm"><Label name="Expected guests for this week (up to 30)"><input className={field} type="number" min="0" max="30" step="1" disabled={!!sent} value={guestCount} onChange={e=>editInput(()=>setGuestCount(Math.max(0,Math.min(30,Math.floor(Number(e.target.value)||0)))))}/></Label><p className="mt-2 text-xs text-slate-500">This number is used for every meal on each day of the selected week.</p></div>
       <div className={card}><h2 className="text-xl font-black">2 · Optional departments</h2>

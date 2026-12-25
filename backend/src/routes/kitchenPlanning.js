@@ -4,6 +4,7 @@ const { createHash } = require('crypto');
 const PDFDocument = require('pdfkit');
 const path = require('path');
 const { requireAuth, requireStaff } = require('../middleware/auth');
+const { effectiveRecipe } = require('../utils/planningRules');
 router.use(requireAuth, requireStaff);
 
 const sources = {
@@ -14,6 +15,7 @@ const meals = ['Breakfast','Lunch','Dinner'];
 const pdfColors={brown:'#704538',brand:'#A0604E',cream:'#F7EEE9',paper:'#FFFCFA',ink:'#25201D',muted:'#756A64',line:'#E7D9D1'};
 const finite = n => n !== '' && n !== null && Number.isFinite(Number(n)) && Number(n) >= 0;
 const parse = s => { try { return JSON.parse(s); } catch { return null; } };
+const normalizedRecipeName = value => String(value||'').toLocaleLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 function pdfBrand(pdf,title,metadata=[],continued=false){
   const logo=path.join(__dirname,'../../public/logo.png');
   try{pdf.image(logo,42,30,{fit:[58,58]});}catch{pdf.fillColor(pdfColors.brand).font('Helvetica-Bold').fontSize(15).text('SWISS SIDE',42,40);}
@@ -40,7 +42,8 @@ const fail = (res, err) => {
 };
 const empty = () => ({menus:{},recipes:{}});
 function validDocument(d) {
-  if (!d || typeof d.menus !== 'object' || !d.menus || typeof d.recipes !== 'object' || !d.recipes) return false;
+  if (!d || typeof d.menus !== 'object' || !d.menus || typeof d.recipes !== 'object' || !d.recipes ||
+    (d.menuOverrides!=null&&(typeof d.menuOverrides!=='object'||Array.isArray(d.menuOverrides)||Object.keys(d.menuOverrides).length>20000))) return false;
   if (Object.keys(d.menus).length > 200 || Object.keys(d.recipes).length > 3000) return false;
   for (const [name,menu] of Object.entries(d.menus)) {
     if (!name.trim() || name.length > 120 || !menu) return false;
@@ -49,10 +52,96 @@ function validDocument(d) {
         menu[meal].some(day=>!Array.isArray(day) || day.length>50 || day.some(dish=>typeof dish!=='string'||dish.length>180))) return false;
     }
   }
-  return Object.entries(d.recipes).every(([name,r])=>name.length>0 && name.length<=180 && r && finite(r.yield) && Number(r.yield)>0 &&
-    typeof r.approved==='boolean' && Array.isArray(r.lines) && r.lines.length<=200 &&
-    r.lines.every(l=>Number.isSafeInteger(Number(l.item)) && Number(l.item)>0 && finite(l.qty)) &&
-    (!r.approved || (r.lines.length>0 && r.lines.every(l=>Number(l.qty)>0))));
+  const validRecipe=r=>r&&finite(r.yield)&&Number(r.yield)>0&&typeof r.approved==='boolean'&&Array.isArray(r.lines)&&r.lines.length<=200&&
+    r.lines.every(l=>Number.isSafeInteger(Number(l.item))&&Number(l.item)>0&&finite(l.qty))&&
+    (!r.approved||(r.lines.length>0&&r.lines.every(l=>Number(l.qty)>0)));
+  if(!Object.entries(d.recipes).every(([name,r])=>name.length>0&&name.length<=180&&validRecipe(r)))return false;
+  return Object.entries(d.menuOverrides||{}).every(([key,r])=>{
+    const parts=key.split('|');
+    if(parts.length!==4)return false;
+    const [menu,meal,day,dishIndex]=parts;
+    const dayNumber=Number(day),indexNumber=Number(dishIndex);
+    return Object.hasOwn(d.menus,menu)&&meals.includes(meal)&&Number.isInteger(dayNumber)&&dayNumber>=0&&dayNumber<7&&
+      Number.isInteger(indexNumber)&&indexNumber>=0&&indexNumber<50&&Array.isArray(d.menus[menu][meal][dayNumber])&&
+      indexNumber<d.menus[menu][meal][dayNumber].length&&validRecipe(r);
+  });
+}
+
+async function syncRecipeAndMenuTables(conn, document, userId) {
+  const byName=new Map();
+  const [availableItems]=await conn.query("SELECT id FROM kitchen_items WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')='stocked'");
+  const kitchenItemIds=new Set(availableItems.map(row=>Number(row.id)));
+  for(const [name,recipe] of Object.entries(document.recipes||{})){
+    const normalized=normalizedRecipeName(name);
+    if(!normalized)throw Object.assign(Error('Recipe names must contain letters or numbers.'),{status:400});
+    if(byName.has(normalized))throw Object.assign(Error(`Two dish names resolve to the same recipe: “${byName.get(normalized)}” and “${name}”. Rename one dish to prevent duplicates.`),{status:409});
+    byName.set(normalized,name);
+    await conn.query(`INSERT INTO recipes (name,normalized_name,base_servings,updated_by)
+      VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),base_servings=VALUES(base_servings),updated_by=VALUES(updated_by)`,
+      [name,normalized,Number(recipe.yield)||1,userId]);
+    const [[saved]]=await conn.query('SELECT id FROM recipes WHERE normalized_name=?',[normalized]);
+    await conn.query('DELETE FROM recipe_ingredients WHERE recipe_id=?',[saved.id]);
+    const combined=new Map();
+    for(const line of recipe.lines||[]){
+      const itemId=Number(line.item),qty=Number(line.qty);
+      if(!kitchenItemIds.has(itemId))throw Object.assign(Error(`Recipe “${name}” refers to a kitchen item that is missing, inactive or not countable. Reopen the recipe and choose a current kitchen ingredient.`),{status:400});
+      combined.set(itemId,(combined.get(itemId)||0)+qty);
+    }
+    for(const [itemId,qty] of combined){
+      await conn.query('INSERT INTO recipe_ingredients (recipe_id,source_table,inventory_item_id,quantity) VALUES (?,\'kitchen_items\',?,?)',
+        [saved.id,itemId,qty]);
+    }
+  }
+  const ids=new Map();
+  if(byName.size){const [rows]=await conn.query('SELECT id,normalized_name FROM recipes WHERE normalized_name IN (?)',[ [...byName.keys()] ]);for(const row of rows)ids.set(row.normalized_name,Number(row.id));}
+  const menuNames=Object.keys(document.menus||{});
+  for(const menuName of menuNames){
+    const [priorSlots]=await conn.query('SELECT menu_date,meal_type,dish_index,guest_group_id,guest_count FROM menu_slots WHERE workspace_menu_name=?',[menuName]);
+    const guestGroups=new Set(['Main Camp',...priorSlots.map(row=>row.guest_group_id)]);
+    const priorGuests=new Map(priorSlots.map(row=>[`${row.guest_group_id}|${row.menu_date||''}|${row.meal_type}|${Number(row.dish_index)}`,Number(row.guest_count||0)]));
+    await conn.query('DELETE FROM menu_slots WHERE workspace_menu_name=?',[menuName]);
+    const start=document.menuDates?.[menuName];
+    const validStart=typeof start==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(start)?start:null;
+    for(const [mealIndex,meal] of meals.entries())for(let day=0;day<7;day++){
+      const date=validStart?new Date(Date.parse(validStart+'T00:00:00Z')+day*86400000).toISOString().slice(0,10):null;
+      const dishes=document.menus[menuName][meal][day]||[];
+      for(const [dishIndex,dish] of dishes.entries()){
+        const recipeId=ids.get(normalizedRecipeName(dish))||null;
+        const overrideKey=[menuName,meal,day,dishIndex].join('|');
+        const override=document.menuOverrides?.[overrideKey]||null;
+        for(const group of guestGroups){
+          const guestCount=priorGuests.get(`${group}|${date||''}|${meal}|${dishIndex}`)??(group==='Main Camp'?Number(document.guestCounts?.[overrideKey]||0):0);
+          await conn.query(`INSERT INTO menu_slots (workspace_menu_name,menu_date,meal_type,dish_index,recipe_id,guest_group_id,guest_count,override_json,updated_by)
+            VALUES (?,?,?,?,?,?,?,?,?)`,[menuName,date,meal,dishIndex,recipeId,group,guestCount,override?JSON.stringify(override):null,userId]);
+        }
+      }
+    }
+  }
+}
+
+async function syncPlanGuestCounts(conn, inputs, userId) {
+  if(!inputs?.menu||!Array.isArray(inputs.guests))return;
+  const group=String(inputs.guest_group_id||'Main Camp').trim()||'Main Camp';
+  for(let day=0;day<7;day++){
+    const date=new Date(Date.parse(inputs.starts_on+'T00:00:00Z')+day*86400000).toISOString().slice(0,10);
+    const guests=Math.min(30,Math.max(0,Number(inputs.guests[day])||0));
+    if(group==='Main Camp'){
+      await conn.query("UPDATE menu_slots SET guest_count=?,updated_by=? WHERE workspace_menu_name=? AND menu_date=? AND guest_group_id='Main Camp'",[guests,userId,inputs.menu,date]);
+    } else {
+      await conn.query(`INSERT INTO menu_slots (workspace_menu_name,menu_date,meal_type,dish_index,recipe_id,guest_group_id,guest_count,override_json,updated_by)
+        SELECT workspace_menu_name,menu_date,meal_type,dish_index,recipe_id,?, ?,override_json,? FROM menu_slots
+        WHERE workspace_menu_name=? AND menu_date=? AND guest_group_id='Main Camp'
+        ON DUPLICATE KEY UPDATE guest_count=VALUES(guest_count),recipe_id=VALUES(recipe_id),override_json=VALUES(override_json),updated_by=VALUES(updated_by)`,[group,guests,userId,inputs.menu,date]);
+    }
+  }
+}
+
+function recipeChanges(before={}, after={}) {
+  const changed=[];
+  for(const name of new Set([...Object.keys(before||{}),...Object.keys(after||{})])){
+    if(JSON.stringify(before?.[name]??null)!==JSON.stringify(after?.[name]??null))changed.push({name,old_value:before?.[name]??null,new_value:after?.[name]??null});
+  }
+  return changed;
 }
 router.get('/workspace', async (_req,res)=>{
   try {
@@ -100,8 +189,18 @@ router.put('/workspace', async (req,res)=>{
   try {
     await conn.beginTransaction();
     await conn.query('INSERT IGNORE INTO kitchen_planning_workspace (id,document,version) VALUES (1,?,0)',[JSON.stringify(empty())]);
+    const [[current]]=await conn.query('SELECT document FROM kitchen_planning_workspace WHERE id=1 FOR UPDATE');
+    const previous=parse(current?.document)||empty();
+    const changedRecipes=recipeChanges(previous.recipes,document.recipes);
+    if(changedRecipes.length>100){await conn.rollback();return res.status(400).json({error:'Save at most 100 recipe changes at once.'});}
+    await syncRecipeAndMenuTables(conn,document,req.user.id);
     const [result]=await conn.query('UPDATE kitchen_planning_workspace SET document=?, version=version+1, updated_by=? WHERE id=1 AND version=?',[JSON.stringify(document),req.user.id,version]);
     if (!result.affectedRows) {await conn.rollback();return res.status(409).json({error:'Another user changed the library. Reload before saving.'});}
+    for(const change of changedRecipes){
+      await conn.query('INSERT INTO audit_logs (user_id,action,module,details) VALUES (?,?,?,?)',[
+        req.user.id,'RECIPE_EDITED','KITCHEN_PLANNING',JSON.stringify({user_id:req.user.id,timestamp:new Date().toISOString(),field_changed:change.name,old_value:change.old_value,new_value:change.new_value})
+      ]);
+    }
     await conn.commit();res.json({version:version+1});
   } catch(err){await conn.rollback();return fail(res,err);} finally {conn.release();}
 });
@@ -109,11 +208,36 @@ router.get('/inventory', async (_req,res)=>{
   try {
     const items=[];
     for (const [table,department] of Object.entries(sources)) {
-      const [rows]=await pool.query(`SELECT id,name,unit,quantity,unit_price,reorder_level,reorder_target,auto_reorder_enabled,COALESCE(item_type,'stocked') AS item_type FROM \`${table}\` WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked') IN ('stocked','purchase_only') ORDER BY name`);
+      const [rows]=await pool.query(`SELECT id,name,unit,base_unit,default_purchase_unit,conversion_factor,quantity,unit_price,reorder_level,reorder_target,auto_reorder_enabled,COALESCE(item_type,'stocked') AS item_type FROM \`${table}\` WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked') IN ('stocked','purchase_only') ORDER BY name`);
       items.push(...rows.map(r=>({...r,source_table:table,department})));
     }
+    const [aliases]=await pool.query(`SELECT a.supplier_id,s.name supplier_name,a.raw_name,a.purchase_unit,a.conversion_factor,a.target_source_table,a.target_item_id
+      FROM item_supplier_aliases a LEFT JOIN inventory_suppliers s ON s.id=a.supplier_id`);
+    const byItem=new Map();
+    for(const alias of aliases){const key=alias.target_source_table+':'+alias.target_item_id;const values=byItem.get(key)||[];values.push(alias);byItem.set(key,values);}
+    for(const item of items)item.supplier_aliases=byItem.get(item.source_table+':'+item.id)||[];
     res.json({items});
   } catch(err){return fail(res,err);}
+});
+router.get('/week-templates',async(_req,res)=>{
+  try{const [rows]=await pool.query('SELECT id,name,guest_group_id,document,updated_at FROM menu_week_templates ORDER BY name');res.json({templates:rows.map(row=>({...row,id:Number(row.id),document:parse(row.document)}))});}
+  catch(err){return fail(res,err);}
+});
+router.post('/week-templates',async(req,res)=>{
+  const name=typeof req.body.name==='string'?req.body.name.trim():'';
+  const guestGroup=typeof req.body.guest_group_id==='string'&&req.body.guest_group_id.trim()?req.body.guest_group_id.trim():'Main Camp';
+  const document=req.body.document;
+  if(!name||name.length>120||guestGroup.length>80||!validDocument({menus:{[name]:document},recipes:{}}))return res.status(400).json({error:'Enter a template name and a complete seven-day menu.'});
+  const conn=await pool.getConnection();
+  try{
+    await conn.beginTransaction();
+    const [[previous]]=await conn.query('SELECT id,document FROM menu_week_templates WHERE name=? AND guest_group_id=? FOR UPDATE',[name,guestGroup]);
+    await conn.query(`INSERT INTO menu_week_templates (name,guest_group_id,document,created_by,updated_by) VALUES (?,?,?,?,?)
+      ON DUPLICATE KEY UPDATE document=VALUES(document),updated_by=VALUES(updated_by)`,[name,guestGroup,JSON.stringify(document),req.user.id,req.user.id]);
+    const [[template]]=await conn.query('SELECT id,name,guest_group_id,document,updated_at FROM menu_week_templates WHERE name=? AND guest_group_id=?',[name,guestGroup]);
+    await conn.query('INSERT INTO audit_logs (user_id,action,module,details) VALUES (?,?,?,?)',[req.user.id,'WEEK_TEMPLATE_SAVED','KITCHEN_PLANNING',JSON.stringify({user_id:req.user.id,timestamp:new Date().toISOString(),field_changed:name,old_value:previous?parse(previous.document):null,new_value:{document,guest_group_id:guestGroup}})]);
+    await conn.commit();res.status(previous?200:201).json({template:{...template,id:Number(template.id),document:parse(template.document)}});
+  }catch(err){await conn.rollback();return fail(res,err);}finally{conn.release();}
 });
 const validDate = d => typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0,10)===d;
 async function calculate(conn,inputs) {
@@ -125,18 +249,19 @@ async function calculate(conn,inputs) {
   if(doc.menuDates?.[inputs.menu] && doc.menuDates[inputs.menu]!==inputs.starts_on)
     throw Object.assign(Error('The selected menu belongs to a different week.'),{status:400});
   if (Number(workspace.version)!==Number(inputs.workspace_version)) throw Object.assign(Error('The menu library changed. Reload it before calculating.'),{status:409});
-  const [items]=await conn.query("SELECT id,name,unit,quantity,unit_price FROM kitchen_items WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')='stocked'");
+  const [items]=await conn.query("SELECT id,name,unit,base_unit,quantity,unit_price FROM kitchen_items WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')='stocked'");
   const catalog=new Map(items.map(i=>[Number(i.id),i]));
   const demand=new Map(), missing=new Set();
   for (const [mi,meal] of meals.entries()) for(let day=0;day<7;day++) {
-    const covers=Number(inputs.guests[day]);
+    const covers=Number(inputs.guests[day])+Number(inputs.staff_meals||0);
     if (!covers) continue;
     for(const [index,dish] of doc.menus[inputs.menu][meal][day].entries()) {
       if (!dish.trim()) continue;
-      const rate=100;
-      const portions=Number(covers)*Number(rate)/100;
+      if(inputs.rates&&Object.keys(inputs.rates).length===0){missing.add(dish);continue;}
+      const rate=Number(inputs.rates?.[`${meal}:${day}:${index}`]??100);
+      const portions=Number(covers)*rate/100*(1+Number(inputs.buffer_percent||0)/100);
       if (!portions) continue;
-      const recipe=Object.hasOwn(doc.recipes,dish) ? doc.recipes[dish] : null;
+      const recipe=effectiveRecipe(doc,{menu:inputs.menu,meal,day,dishIndex:index,dishName:dish});
       if (!recipe?.approved || !(Number(recipe.yield)>0) || !recipe.lines.length) {missing.add(dish);continue;}
       for(const line of recipe.lines) {
         const item=catalog.get(Number(line.item));
@@ -154,7 +279,7 @@ async function calculate(conn,inputs) {
     const suggested=Math.max(0,need-stock-incomingQty);
     const buy=suggested;
     const price=item.unit_price == null ? null : Number(item.unit_price);
-    return {id:Number(item.id),source_table:'kitchen_items',department:'Kitchen',name:item.name,unit:item.unit,stock,incoming:incomingQty,need,suggested,buy,price,cost:price===null?null:buy*price,sources:breakdown};
+    return {id:Number(item.id),source_table:'kitchen_items',department:'Kitchen',name:item.name,unit:item.base_unit||item.unit,stock,incoming:incomingQty,need,suggested,buy,price,cost:price===null?null:buy*price,sources:breakdown};
   });
   const used=new Set(lines.map(l=>l.source_table+':'+l.id));
   for(const extra of inputs.extras || []) {
@@ -199,6 +324,7 @@ function validInputs(i) {
     new Date(i.starts_on).getUTCDay()===1 && Number.isSafeInteger(Number(i.workspace_version)) &&
     Date.parse(i.ends_on)-Date.parse(i.starts_on)===6*86400000 &&
     Array.isArray(i.guests) && i.guests.length===7 && i.guests.every(n=>Number.isInteger(Number(n))&&n!==''&&Number(n)>=0&&Number(n)<=30) &&
+    (i.guest_group_id==null||(typeof i.guest_group_id==='string'&&i.guest_group_id.trim().length>0&&i.guest_group_id.length<=80)) &&
     (i.staff_meals==null||(Number.isInteger(Number(i.staff_meals))&&Number(i.staff_meals)>=0&&Number(i.staff_meals)<=1000)) &&
     (i.buffer_percent==null||(finite(i.buffer_percent)&&Number(i.buffer_percent)<=100)) &&
     (i.departments==null||(Array.isArray(i.departments)&&i.departments.includes('Kitchen')&&i.departments.every(d=>Object.values(sources).includes(d)))) &&
@@ -233,14 +359,18 @@ router.post('/plans/draft',async(req,res)=>{
 router.put('/plans/:id/draft',async(req,res)=>{
   const {name,inputs}=req.body;
   if(typeof name!=='string'||!name.trim()||name.length>255||!validInputs(inputs))return res.status(400).json({error:'Check the folder name, week dates and guest numbers.'});
+  const conn=await pool.getConnection();
   try{
-    const [[existing]]=await pool.query('SELECT id,shopping_list_id FROM kitchen_budget_plans WHERE id=?',[req.params.id]);
-    if(!existing)return res.status(404).json({error:'Weekly folder not found.'});
-    if(existing.shopping_list_id)return res.status(409).json({error:'This shopping list was already sent. Open a new folder to make changes.'});
+    await conn.beginTransaction();
+    const [[existing]]=await conn.query('SELECT id,shopping_list_id FROM kitchen_budget_plans WHERE id=? FOR UPDATE',[req.params.id]);
+    if(!existing){await conn.rollback();return res.status(404).json({error:'Weekly folder not found.'});}
+    if(existing.shopping_list_id){await conn.rollback();return res.status(409).json({error:'This shopping list was already sent. Open a new folder to make changes.'});}
     const snapshot={lines:[],missing:[],total:0,incomplete:true,draft:true,workspace_version:Number(inputs.workspace_version)};
-    await pool.query('UPDATE kitchen_budget_plans SET name=?,inputs=?,snapshot=?,workspace_version=?,updated_by=? WHERE id=?',[name.trim(),JSON.stringify(inputs),JSON.stringify(snapshot),inputs.workspace_version,req.user.id,existing.id]);
+    await conn.query('UPDATE kitchen_budget_plans SET name=?,inputs=?,snapshot=?,workspace_version=?,updated_by=? WHERE id=?',[name.trim(),JSON.stringify(inputs),JSON.stringify(snapshot),inputs.workspace_version,req.user.id,existing.id]);
+    await syncPlanGuestCounts(conn,inputs,req.user.id);
+    await conn.commit();
     res.json({id:existing.id,name:name.trim(),inputs,snapshot,shopping_list_id:null});
-  }catch(err){return fail(res,err);}
+  }catch(err){await conn.rollback();return fail(res,err);}finally{conn.release();}
 });
 router.delete('/plans/:id',async(req,res)=>{
   const conn=await pool.getConnection();
@@ -389,6 +519,7 @@ router.post('/plans', async (req,res)=>{
         [name.trim(),JSON.stringify(inputs),JSON.stringify(snapshot),snapshot.workspace_version,listId,req.user.id,req.user.id]);
       planId=created.insertId;
     }
+    await syncPlanGuestCounts(conn,inputs,req.user.id);
     await conn.commit();res.json({id:planId,shopping_list_id:listId,snapshot});
   }catch(err){await conn.rollback();if(err.status)return res.status(err.status).json({error:err.message});return fail(res,err);}finally{conn.release();}
 });

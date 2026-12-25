@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const pool = require('../db');
 const { resolveStaffMemberName } = require('../utils/staffMember');
-const { normalizeInventoryQuantities, parsePositiveQuantity } = require('../utils/inventoryQuantity');
+const { normalizeInventoryQuantities, parsePositiveQuantity, normalizePurchaseUnits } = require('../utils/inventoryQuantity');
 const { requireAuth, requireAdmin, requireStaff } = require('../middleware/auth');
 
 router.use(requireAuth);
@@ -53,12 +53,14 @@ router.post('/', requireStaff, async (req, res) => {
     const { name, unit, reorder_level, category, notes, is_folder, parent_id, classification, unit_price } = req.body;
     const quantityPayload = normalizeInventoryQuantities(req.body);
     if (quantityPayload.error) return res.status(400).json({ error: quantityPayload.error });
+    const purchaseUnits = normalizePurchaseUnits(req.body, unit || 'pcs');
+    if (purchaseUnits.error) return res.status(400).json({ error: purchaseUnits.error });
     const stockQuantity = quantityPayload.quantity;
     const openedQuantity = quantityPayload.opened_quantity_remaining;
     if (!name || !unit || !category) return res.status(400).json({ error: 'Name, unit, and category required.' });
     const [result] = await pool.query(
-      'INSERT INTO general_supplies (name, quantity, opened_quantity_remaining, unit, reorder_level, category, notes, is_folder, parent_id, classification, unit_price, kg_on_hand) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [name, stockQuantity, openedQuantity, unit, reorder_level || 0, category, notes || null, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null, quantityPayload.kg_on_hand]
+      'INSERT INTO general_supplies (name, quantity, opened_quantity_remaining, unit, reorder_level, category, notes, is_folder, parent_id, classification, unit_price, kg_on_hand, base_unit, default_purchase_unit, conversion_factor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [name, stockQuantity, openedQuantity, unit, reorder_level || 0, category, notes || null, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null, quantityPayload.kg_on_hand, purchaseUnits.base_unit, purchaseUnits.default_purchase_unit, purchaseUnits.conversion_factor]
     );
     if (stockQuantity > 0) {
       try {
@@ -82,6 +84,8 @@ router.put('/:id', requireStaff, async (req, res) => {
     const { name, unit, reorder_level, category, notes, is_folder, parent_id, classification, unit_price } = req.body;
     const quantityPayload = normalizeInventoryQuantities(req.body);
     if (quantityPayload.error) return res.status(400).json({ error: quantityPayload.error });
+    const purchaseUnits = normalizePurchaseUnits(req.body, unit || 'pcs');
+    if (purchaseUnits.error) return res.status(400).json({ error: purchaseUnits.error });
     const stockQuantity = quantityPayload.quantity;
     const openedQuantity = quantityPayload.opened_quantity_remaining;
     const [existingRows] = await pool.query('SELECT quantity, unit FROM general_supplies WHERE id = ? AND is_active = 1', [req.params.id]);
@@ -89,8 +93,8 @@ router.put('/:id', requireStaff, async (req, res) => {
     const existingQuantity = Number(existingRows[0].quantity || 0);
     const existingUnit = existingRows[0].unit || unit;
     await pool.query(
-      'UPDATE general_supplies SET name = ?, quantity = ?, opened_quantity_remaining = ?, unit = ?, reorder_level = ?, category = ?, notes = ?, is_folder = ?, parent_id = ?, classification = ?, unit_price = ?, kg_on_hand = ? WHERE id = ?',
-      [name, stockQuantity, openedQuantity, unit, reorder_level, category, notes || null, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null, quantityPayload.kg_on_hand, req.params.id]
+      'UPDATE general_supplies SET name = ?, quantity = ?, opened_quantity_remaining = ?, unit = ?, reorder_level = ?, category = ?, notes = ?, is_folder = ?, parent_id = ?, classification = ?, unit_price = ?, kg_on_hand = ?, base_unit = ?, default_purchase_unit = ?, conversion_factor = ? WHERE id = ?',
+      [name, stockQuantity, openedQuantity, unit, reorder_level, category, notes || null, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null, quantityPayload.kg_on_hand, purchaseUnits.base_unit, purchaseUnits.default_purchase_unit, purchaseUnits.conversion_factor, req.params.id]
     );
     try {
       if (existingUnit !== unit && existingQuantity > 0) {

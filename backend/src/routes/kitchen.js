@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const pool = require('../db');
 const { resolveStaffMemberName } = require('../utils/staffMember');
-const { normalizeInventoryQuantities, parsePositiveQuantity } = require('../utils/inventoryQuantity');
+const { normalizeInventoryQuantities, parsePositiveQuantity, normalizePurchaseUnits } = require('../utils/inventoryQuantity');
 const { requireAuth } = require('../middleware/auth');
 
 router.use(requireAuth);
@@ -20,14 +20,16 @@ router.post('/items', async (req, res) => {
   const { name, category, unit, reorder_level, notes, is_folder, parent_id, classification, unit_price, storage_area } = req.body;
   const quantityPayload = normalizeInventoryQuantities(req.body);
   if (quantityPayload.error) return res.status(400).json({ error: quantityPayload.error });
+  const purchaseUnits = normalizePurchaseUnits(req.body, unit || 'pcs');
+  if (purchaseUnits.error) return res.status(400).json({ error: purchaseUnits.error });
   const stockQuantity = quantityPayload.quantity;
   const openedQuantity = quantityPayload.opened_quantity_remaining;
   const normalizedCategory = (category || 'consumables').toLowerCase();
   const normalizedStorageArea = typeof storage_area === 'string' ? storage_area.trim() || null : null;
   try {
     const [result] = await pool.query(
-      'INSERT INTO kitchen_items (name, category, quantity, opened_quantity_remaining, unit, reorder_level, notes, is_folder, parent_id, classification, unit_price, storage_area, kg_on_hand) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [name, normalizedCategory, stockQuantity, openedQuantity, unit || 'pcs', reorder_level || 0, notes || null, is_folder ? 1 : 0, parent_id || null, is_folder ? null : (classification || null), unit_price != null ? unit_price : null, is_folder ? null : normalizedStorageArea, quantityPayload.kg_on_hand]
+      'INSERT INTO kitchen_items (name, category, quantity, opened_quantity_remaining, unit, reorder_level, notes, is_folder, parent_id, classification, unit_price, storage_area, kg_on_hand, base_unit, default_purchase_unit, conversion_factor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [name, normalizedCategory, stockQuantity, openedQuantity, unit || 'pcs', reorder_level || 0, notes || null, is_folder ? 1 : 0, parent_id || null, is_folder ? null : (classification || null), unit_price != null ? unit_price : null, is_folder ? null : normalizedStorageArea, quantityPayload.kg_on_hand, purchaseUnits.base_unit, purchaseUnits.default_purchase_unit, purchaseUnits.conversion_factor]
     );
     await pool.query(
       'INSERT INTO kitchen_transactions (item_id, action, quantity, unit, transaction_date, action_by, staff_member_name) VALUES (?, "added", ?, ?, CURDATE(), ?, ?)',
@@ -44,14 +46,16 @@ router.put('/items/:id', async (req, res) => {
   const { name, category, unit, reorder_level, notes, is_folder, parent_id, classification, unit_price, storage_area } = req.body;
   const quantityPayload = normalizeInventoryQuantities(req.body);
   if (quantityPayload.error) return res.status(400).json({ error: quantityPayload.error });
+  const purchaseUnits = normalizePurchaseUnits(req.body, unit || 'pcs');
+  if (purchaseUnits.error) return res.status(400).json({ error: purchaseUnits.error });
   const stockQuantity = quantityPayload.quantity;
   const openedQuantity = quantityPayload.opened_quantity_remaining;
   const normalizedCategory = (category || 'consumables').toLowerCase();
   const normalizedStorageArea = typeof storage_area === 'string' ? storage_area.trim() || null : null;
   try {
     await pool.query(
-      'UPDATE kitchen_items SET name = ?, category = ?, unit = ?, reorder_level = ?, notes = ?, quantity = ?, opened_quantity_remaining = ?, is_folder = ?, parent_id = ?, classification = ?, unit_price = ?, storage_area = ?, kg_on_hand = ? WHERE id = ?',
-      [name, normalizedCategory, unit || 'pcs', reorder_level || 0, notes || null, stockQuantity, openedQuantity, is_folder ? 1 : 0, parent_id || null, is_folder ? null : (classification || null), unit_price != null ? unit_price : null, is_folder ? null : normalizedStorageArea, quantityPayload.kg_on_hand, req.params.id]
+      'UPDATE kitchen_items SET name = ?, category = ?, unit = ?, reorder_level = ?, notes = ?, quantity = ?, opened_quantity_remaining = ?, is_folder = ?, parent_id = ?, classification = ?, unit_price = ?, storage_area = ?, kg_on_hand = ?, base_unit = ?, default_purchase_unit = ?, conversion_factor = ? WHERE id = ?',
+      [name, normalizedCategory, unit || 'pcs', reorder_level || 0, notes || null, stockQuantity, openedQuantity, is_folder ? 1 : 0, parent_id || null, is_folder ? null : (classification || null), unit_price != null ? unit_price : null, is_folder ? null : normalizedStorageArea, quantityPayload.kg_on_hand, purchaseUnits.base_unit, purchaseUnits.default_purchase_unit, purchaseUnits.conversion_factor, req.params.id]
     );
     await pool.query(
       'INSERT INTO kitchen_transactions (item_id, action, quantity, unit, reason, transaction_date, action_by, staff_member_name) VALUES (?, "edited", ?, ?, "Stock balance updated", CURDATE(), ?, ?)',
