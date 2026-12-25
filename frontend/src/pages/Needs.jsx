@@ -992,13 +992,7 @@ export default function Needs() {
                             {item.purchased ? (
                               <CheckCircle className="text-green-600 shrink-0" size={16} />
                             ) : (
-                              <button
-                                onClick={() => openReceiving(item)}
-                                className="w-5 h-5 rounded-full border-2 border-slate-300 hover:border-slate-500 shrink-0 flex items-center justify-center transition-colors group cursor-pointer"
-                                title="Log Purchase"
-                              >
-                                <div className="w-2.5 h-2.5 rounded-full bg-slate-300 opacity-0 group-hover:opacity-100 transition-opacity" />
-                              </button>
+                              <Package className="shrink-0 text-slate-400" size={16} aria-hidden="true" />
                             )}
                             <div>
                               <span className={item.purchased ? 'line-through text-slate-400 font-medium' : ''}>{item.name}</span>
@@ -1029,6 +1023,15 @@ export default function Needs() {
                             <div className="flex justify-end gap-2">
                               {!item.purchased ? (
                                 <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openReceiving(item)}
+                                    className="btn-primary inline-flex min-h-10 items-center justify-center gap-2 px-3 text-xs"
+                                    title="Record the supplier receipt and actual quantity received"
+                                  >
+                                    <Package size={15} />
+                                    <span>Record receipt</span>
+                                  </button>
                                   <button 
                                     onClick={() => triggerEditItem(item)}
                                     className="w-8 h-8 flex items-center justify-center bg-amber-50 text-[#BA7517] hover:bg-amber-100 rounded-full transition-transform"
