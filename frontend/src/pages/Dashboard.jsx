@@ -192,7 +192,7 @@ export default function Dashboard() {
             ) : inventoryResults.length > 0 ? (
               <div className="divide-y divide-[#F3F4F6] max-h-80 overflow-y-auto">
                 {inventoryResults.map(item => (
-                  <button key={`${item.module}-${item.id}`} type="button" onClick={() => navigate(({ Kitchen: '/kitchen', Spa: '/spa', Shop: '/shop', Gym: '/gym', Supplies: '/supplies', Laundry: '/laundry', 'General Supplies': '/general-supplies' })[item.module] || '/dashboard')} className="w-full px-4 py-3 flex items-center justify-between gap-4 text-left hover:bg-[#F9FAFB] transition-colors">
+                  <button key={`${item.module}-${item.id}`} type="button" onClick={() => navigate(`/${item.module.toLowerCase()}`)} className="w-full px-4 py-3 flex items-center justify-between gap-4 text-left hover:bg-[#F9FAFB] transition-colors">
                     <span className="min-w-0">
                       <span className="block font-bold text-sm text-[#1A1A1A] truncate">{item.name}</span>
                       <span className="block text-[10px] font-black uppercase tracking-widest text-[#A0604E] mt-1">{item.module}</span>

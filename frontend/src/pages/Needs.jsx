@@ -57,13 +57,6 @@ export default function Needs() {
   const [purchaseNotes, setPurchaseNotes] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().split('T')[0]);
   const [customDateEnabled, setCustomDateEnabled] = useState(false);
-  const [purchaseSupplier, setPurchaseSupplier] = useState('');
-  const [purchaseReference, setPurchaseReference] = useState('');
-  const [receivedQuantity, setReceivedQuantity] = useState('');
-  const [postingKey, setPostingKey] = useState('');
-  const [inventoryChoices, setInventoryChoices] = useState([]);
-  const [inventorySearch, setInventorySearch] = useState('');
-  const [selectedInventoryKey, setSelectedInventoryKey] = useState('');
 
   // Shopping Lists Forms
   const [listForm, setListForm] = useState({ name: '' });
@@ -290,54 +283,26 @@ export default function Needs() {
     }
   };
 
-  // Record what was actually received. Each submit has a stable retry key.
-  const openReceiving = async item => {
-    const planned = Number(item.suggested_quantity || item.quantity || 0);
-    const received = Number(item.received_quantity || 0);
-    setPurchaseModal({ open: true, listId: selectedList.id, item });
-    setPricePaid(String(item.price_per_unit || 0));
-    setReceivedQuantity(String(Math.max(0, planned - received)));
-    setPurchaseNotes('');
-    setPurchaseSupplier('');
-    setPurchaseReference('');
-    setPurchaseDate(new Date().toISOString().split('T')[0]);
-    setCustomDateEnabled(false);
-    setPostingKey(window.crypto?.randomUUID?.() || 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
-    setInventorySearch('');
-    setSelectedInventoryKey(item.source_table && item.inventory_item_id ? `${item.source_table}:${item.inventory_item_id}` : '');
-    try {
-      const data = await api.get('/kitchen-planning/inventory');
-      setInventoryChoices(data.items || []);
-    } catch {
-      setInventoryChoices([]);
-    }
-  };
-
+  // Mark Item as Purchased & Auto-Restock
   const handleConfirmPurchase = async (e) => {
     e.preventDefault();
     if (!purchaseModal.item) return;
-    const [source_table, rawId] = selectedInventoryKey.split(':');
-    if (!source_table || !rawId) return toast.error('Search for and confirm the matching inventory item first.');
     setSubmitting(true);
     try {
-      const response = await api.patch(`/reports/shopping-lists/${purchaseModal.listId}/items/${purchaseModal.item.id}/purchase`, {
-        supplier: purchaseSupplier,
-        receipt_number: purchaseReference,
-        received_quantity: Number(receivedQuantity),
-        unit_price: Number(pricePaid),
-        source_table,
-        inventory_item_id: Number(rawId),
-        posting_key: postingKey,
+      await api.patch(`/reports/shopping-lists/${purchaseModal.listId}/items/${purchaseModal.item.id}/purchase`, {
+        actual_price_paid: parseFloat(pricePaid),
         notes: purchaseNotes,
         transaction_date: customDateEnabled ? purchaseDate : undefined
       });
-      toast.success(response.replayed ? 'This receipt was already recorded; no extra stock was added.' : response.complete ? `${purchaseModal.item.name} fully received and recorded.` : `${purchaseModal.item.name}: partial delivery recorded; remaining quantity is still open.`);
+      toast.success(`${purchaseModal.item.name} checked off & restocked successfully!`);
       setPurchaseModal({ open: false, listId: null, item: null });
-      setPricePaid('');setReceivedQuantity('');setPurchaseNotes('');setPurchaseSupplier('');setPurchaseReference('');
-      setPurchaseDate(new Date().toISOString().split('T')[0]);setCustomDateEnabled(false);
-      selectList(selectedList);
+      setPricePaid('');
+      setPurchaseNotes('');
+      setPurchaseDate(new Date().toISOString().split('T')[0]);
+      setCustomDateEnabled(false);
+      selectList(selectedList); // Refresh
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Receipt could not be recorded');
+      toast.error(err.response?.data?.error || 'Purchase logging failed');
     } finally {
       setSubmitting(false);
     }
@@ -993,7 +958,13 @@ export default function Needs() {
                               <CheckCircle className="text-green-600 shrink-0" size={16} />
                             ) : (
                               <button
-                                onClick={() => openReceiving(item)}
+                                onClick={() => {
+                                  setPurchaseModal({ open: true, listId: selectedList.id, item });
+                                  setPricePaid(item.price_per_unit || 0);
+                                  setPurchaseNotes('');
+                                  setPurchaseDate(new Date().toISOString().split('T')[0]);
+                                  setCustomDateEnabled(false);
+                                }}
                                 className="w-5 h-5 rounded-full border-2 border-slate-300 hover:border-slate-500 shrink-0 flex items-center justify-center transition-colors group cursor-pointer"
                                 title="Log Purchase"
                               >
@@ -1002,7 +973,6 @@ export default function Needs() {
                             )}
                             <div>
                               <span className={item.purchased ? 'line-through text-slate-400 font-medium' : ''}>{item.name}</span>
-                              {Number(item.received_quantity || 0) > 0 && !item.purchased && <span className="mt-1 block text-xs font-bold text-amber-700">Received {Number(item.received_quantity).toLocaleString()} of {Number(item.suggested_quantity || item.quantity || 0).toLocaleString()} {item.unit}; partial delivery</span>}
                               {item.notes && (
                                 <span className="text-[10px] text-slate-500 font-bold block mt-0.5 normal-case tracking-normal">
                                   Note: {item.notes}
@@ -1018,12 +988,14 @@ export default function Needs() {
                             KES {parseFloat(item.price_per_unit || 0).toLocaleString()}
                           </td>
                           <td className="py-4 font-black text-right text-[#1A1A1A]">
-                            {Number(item.received_quantity || 0) > 0 ? (
+                            {item.purchased ? (
                               <div className="text-right">
-                                <span className="text-[9px] font-black uppercase tracking-widest text-green-600 block">ACTUAL SPEND</span>
-                                <span className="text-green-700 text-sm">KES {Number(item.actual_total_paid || 0).toLocaleString()}</span>
+                                <span className="text-[9px] font-black uppercase tracking-widest text-green-600 block">PAID TOTAL</span>
+                                <span className="text-green-700 text-sm">KES {parseFloat((item.actual_price_paid || item.price_paid || 0) * (item.suggested_quantity || item.quantity || 1)).toLocaleString()}</span>
                               </div>
-                            ) : <span>KES {getListItemTotal(item).toLocaleString()}</span>}
+                            ) : (
+                            <span>KES {getListItemTotal(item).toLocaleString()}</span>
+                            )}
                           </td>
                           <td className="py-4 text-right no-print">
                             <div className="flex justify-end gap-2">
@@ -1306,46 +1278,70 @@ export default function Needs() {
         </form>
       </Modal>
 
-      {/* Record the supplier receipt and actual received amount */}
-      <Modal isOpen={purchaseModal.open} onClose={() => { setPurchaseModal({ open: false, listId: null, item: null }); setCustomDateEnabled(false); }} title="Record received items">
-        <form onSubmit={handleConfirmPurchase} className="space-y-4">
-          <div className="rounded-2xl border border-[#F3F4F6] bg-[#F9FAFB] p-4">
-            <p className="text-xs font-black uppercase tracking-widest text-slate-500">Shopping list item</p>
-            <p className="font-bold text-[#1A1A1A]">{purchaseModal.item?.name}</p>
-            <p className="mt-1 text-sm text-slate-600">Planned {Number(purchaseModal.item?.suggested_quantity || purchaseModal.item?.quantity || 0).toLocaleString()} {purchaseModal.item?.unit}. Previously received {Number(purchaseModal.item?.received_quantity || 0).toLocaleString()}.</p>
+      {/* Buy / Purchase Prompt Modal */}
+      <Modal isOpen={purchaseModal.open} onClose={() => { setPurchaseModal({ open: false, listId: null, item: null }); setCustomDateEnabled(false); }} title="Record a purchase">
+        <form onSubmit={handleConfirmPurchase} className="space-y-6">
+          <div className="space-y-1 bg-[#F9FAFB] p-5 rounded-2xl border border-[#F3F4F6]">
+            <span className="text-[9px] font-black uppercase tracking-[0.2em] text-[#9CA3AF]">Item being bought</span>
+            <div className="font-bold text-[#1A1A1A] uppercase tracking-tight">{purchaseModal.item?.name}</div>
+            <div className="text-xs text-slate-500 mt-1">
+              Amount to buy: <span className="font-bold text-[#1A1A1A]">{purchaseModal.item?.suggested_quantity || purchaseModal.item?.quantity} {purchaseModal.item?.unit}</span> inside the <span className="font-bold text-[#1A1A1A]">{purchaseModal.item?.department}</span> department.
+            </div>
           </div>
-          <label className="block space-y-1 text-sm font-bold">Supplier
-            <input className="input-field" value={purchaseSupplier} onChange={e=>setPurchaseSupplier(e.target.value)} required maxLength={180} placeholder="Supplier name" />
-          </label>
-          <label className="block space-y-1 text-sm font-bold">Receipt or invoice number (optional)
-            <input className="input-field" value={purchaseReference} onChange={e=>setPurchaseReference(e.target.value)} maxLength={120} placeholder="Printed reference" />
-          </label>
-          <label className="block space-y-1 text-sm font-bold">Inventory item to update
-            <input className="input-field" type="search" value={inventorySearch} onChange={e=>setInventorySearch(e.target.value)} placeholder="Search by item, department, or unit" />
-          </label>
-          <div className="max-h-40 overflow-y-auto rounded-xl border">
-            {selectedInventoryKey&&inventoryChoices.some(i=>`${i.source_table}:${i.id}`===selectedInventoryKey)&&<p className="border-b bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">Selected: {inventoryChoices.find(i=>`${i.source_table}:${i.id}`===selectedInventoryKey)?.department} · {inventoryChoices.find(i=>`${i.source_table}:${i.id}`===selectedInventoryKey)?.name} ({inventoryChoices.find(i=>`${i.source_table}:${i.id}`===selectedInventoryKey)?.unit})</p>}
-            {inventoryChoices.filter(i=>`${i.name} ${i.department} ${i.unit}`.toLowerCase().includes(inventorySearch.trim().toLowerCase())).slice(0,40).map(i=>{
-              const itemKey=`${i.source_table}:${i.id}`;
-              return <button key={itemKey} type="button" onClick={()=>setSelectedInventoryKey(itemKey)} className={`block w-full border-b px-3 py-2 text-left text-sm last:border-0 ${selectedInventoryKey===itemKey?'bg-[#FFF3EC] font-bold text-[#704538]':'hover:bg-slate-50'}`}>{i.department} · {i.name} ({i.unit}){selectedInventoryKey===itemKey?' · selected':''}</button>;
-            })}
-            {!inventoryChoices.length&&<p className="p-3 text-sm text-slate-500">Inventory choices could not load. Close and reopen this form, then try again.</p>}
+          
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Price paid for one unit (KES)</label>
+            <div className="relative">
+              <input 
+                type="number" 
+                step="0.01" 
+                className="input-field pl-12 font-black text-lg h-14" 
+                value={pricePaid} 
+                onChange={e => setPricePaid(e.target.value)} 
+                required 
+                min="0" 
+                placeholder="0.00" 
+                autoFocus
+              />
+              <span className="absolute left-4 top-1/2 -translate-y-1/2 font-black text-slate-400 text-sm">KES</span>
+            </div>
+            <p className="text-[11px] text-slate-400 font-medium ml-1">The suggested price is filled in. Change it to the amount you paid.</p>
           </div>
-          <label className="block space-y-1 text-sm font-bold">Quantity actually received ({purchaseModal.item?.unit || 'unit'})
-            <input className="input-field" type="number" min="0.001" step="any" value={receivedQuantity} onChange={e=>setReceivedQuantity(e.target.value)} required />
-          </label>
-          <label className="block space-y-1 text-sm font-bold">Actual price per unit (KES)
-            <input className="input-field" type="number" min="0" step="0.01" value={pricePaid} onChange={e=>setPricePaid(e.target.value)} required />
-          </label>
-          <label className="block space-y-1 text-sm font-bold">Receipt date
-            <input className="input-field" type="date" value={purchaseDate} onChange={e=>{setPurchaseDate(e.target.value);setCustomDateEnabled(true);}} max={new Date().toISOString().split('T')[0]} required />
-          </label>
-          <label className="block space-y-1 text-sm font-bold">Notes (optional)
-            <textarea className="input-field min-h-20" value={purchaseNotes} onChange={e=>setPurchaseNotes(e.target.value)} placeholder="Short note about this delivery" />
-          </label>
-          <p className="rounded-xl bg-blue-50 p-3 text-sm text-blue-900">Only the quantity entered above will be added to stock. If fewer items arrived than planned, the remaining amount stays open.</p>
-          <button type="submit" disabled={submitting || !selectedInventoryKey} className="btn-primary flex min-h-12 w-full items-center justify-center gap-2">
-            {submitting ? <Loader2 className="animate-spin" size={18} /> : 'Save receipt and update stock'}
+
+          <div className="space-y-4">
+            <div className="flex items-center justify-between px-1">
+              <label className="text-[10px] font-black text-[#9CA3AF] uppercase tracking-widest">Purchase Date</label>
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input type="checkbox" className="rounded border-slate-300 text-[#A0604E] focus:ring-[#A0604E] h-3.5 w-3.5" checked={customDateEnabled} onChange={e => setCustomDateEnabled(e.target.checked)} />
+                <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider">Edit Date</span>
+              </label>
+            </div>
+            
+            {customDateEnabled ? (
+              <div className="relative animate-in fade-in zoom-in-95 duration-150">
+                <input type="date" className="input-field h-14 pl-12" value={purchaseDate} onChange={e => setPurchaseDate(e.target.value)} max={new Date().toISOString().split('T')[0]} required />
+                <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-[#9CA3AF]" size={18} />
+              </div>
+            ) : (
+              <div className="p-4 bg-[#F9FAFB] rounded-xl flex items-center gap-3 border border-slate-100">
+                <Clock className="text-[#9CA3AF]" size={18} />
+                <span className="text-[11px] font-black text-[#9CA3AF] uppercase tracking-widest">Date will be recorded as today automatically.</span>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-black uppercase tracking-widest text-[#9CA3AF] ml-1">Notes or receipt number (optional)</label>
+            <textarea 
+              className="input-field py-3 min-h-[80px]" 
+              placeholder="e.g. Purchased from Iten Supermarket, receipt #425" 
+              value={purchaseNotes}
+              onChange={e => setPurchaseNotes(e.target.value)}
+            />
+          </div>
+
+          <button type="submit" disabled={submitting} className="btn-primary w-full h-14 uppercase tracking-widest font-black flex items-center justify-center gap-2">
+            {submitting ? <Loader2 className="animate-spin" size={18} /> : 'Save purchase and update stock'}
           </button>
         </form>
       </Modal>
