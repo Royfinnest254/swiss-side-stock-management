@@ -1,7 +1,6 @@
 const router = require('express').Router();
 const pool = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
-const { applyReceivedPurchase } = require('../services/inventoryReceiving');
 router.use(requireAuth, requireAdmin);
 const tables = {
   kitchen_items:'kitchen_transactions', spa_items:'spa_transactions', shop_items:'shop_transactions',
@@ -51,11 +50,22 @@ router.post('/purchases', async (req,res) => {
         [receipt.insertId,l.item.name,l.packs,String(l.size)+' '+l.item.unit+' per pack',l.price,l.total,l.source_table,l.id,l.qty,l.item.unit]);
       const [hist]=await conn.query("SELECT l.unit_price FROM inventory_receipt_lines l JOIN inventory_receipts r ON r.id=l.receipt_id WHERE l.source_table=? AND l.inventory_item_id=? AND r.status='posted' AND l.unit_price>0 ORDER BY r.purchase_date DESC,r.id DESC LIMIT 3",[l.source_table,l.id]);
       const average=hist.reduce((s,h)=>s+Number(h.unit_price),0)/hist.length;
-      const movement=await applyReceivedPurchase(conn,{
-        sourceTable:l.source_table,item:l.item,quantity:l.qty,unitPrice:l.price,effectiveUnitPrice:average,
-        transactionDate:date,supplier:supplier.trim(),reason:'Receipt '+(reference||receipt.insertId),user:req.user
-      });
-      if(movement.stockUpdated)stockedItemsUpdated++;
+      const keepsStock=(l.item.item_type||'stocked')==='stocked';
+      if(keepsStock){
+        await conn.query('UPDATE `'+l.source_table+'` SET quantity=quantity+?,last_restocked_at=NOW(),unit_price=? WHERE id=?',[l.qty,average,l.id]);
+        stockedItemsUpdated++;
+      }else{
+        await conn.query('UPDATE `'+l.source_table+'` SET unit_price=? WHERE id=?',[average,l.id]);
+      }
+      if(!keepsStock)continue;
+      const reason='Receipt '+(reference||receipt.insertId);
+      if(l.source_table==='general_supplies'){
+        await conn.query('INSERT INTO transactions (item_id,item_source,item_name,type,quantity,unit,person,notes,staff_member_name,recorded_by_user_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
+          [l.id,l.source_table,l.item.name,'RESTOCK',l.qty,l.item.unit,supplier,reason,staff,req.user.id]);
+      } else {
+        await conn.query('INSERT INTO `'+tables[l.source_table]+'` (item_id,action,quantity,unit,transaction_date,reason,action_by,unit_price_paid,staff_member_name) VALUES (?,\'restock\',?,?,?,?,?,?,?)',
+          [l.id,l.qty,l.item.unit,date,reason,req.user.id,l.price,staff]);
+      }
     }
     await conn.commit();res.status(201).json({id:receipt.insertId,total,stocked_items_updated:stockedItemsUpdated});
   }catch(err){await conn.rollback();console.error('[Manual purchase]',err.message);res.status(503).json({error:'Purchase could not be saved. No stock changes were committed. Check the backend log and receipt tables.'});}

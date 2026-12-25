@@ -213,14 +213,7 @@ router.post('/calculate', async (req,res)=>{
   try {res.json(await calculate(pool,req.body));} catch(err){if(err.status)return res.status(err.status).json({error:err.message});return fail(res,err);}
 });
 router.get('/plans', async (_req,res)=>{
-  try {
-    const [plans]=await pool.query(`SELECT p.id,p.name,p.inputs,p.snapshot,p.shopping_list_id,p.updated_at,
-      sl.name AS shopping_list_name,sl.status AS shopping_list_status,
-      (SELECT COUNT(*) FROM shopping_list_items li WHERE li.list_id=p.shopping_list_id AND li.is_included=1) AS shopping_line_count,
-      (SELECT COUNT(*) FROM shopping_list_items li WHERE li.list_id=p.shopping_list_id AND li.is_included=1 AND li.purchased=1) AS received_line_count,
-      (SELECT COUNT(*) FROM shopping_list_items li WHERE li.list_id=p.shopping_list_id AND li.is_included=1 AND COALESCE(li.received_quantity,0)>0 AND li.purchased=0) AS partial_line_count
-      FROM kitchen_budget_plans p LEFT JOIN shopping_lists sl ON sl.id=p.shopping_list_id
-      ORDER BY p.updated_at DESC LIMIT 200`);
+  try {const [plans]=await pool.query('SELECT id,name,inputs,snapshot,shopping_list_id,updated_at FROM kitchen_budget_plans ORDER BY updated_at DESC LIMIT 200');
     res.json({plans:plans.map(p=>({...p,inputs:parse(p.inputs),snapshot:parse(p.snapshot)}))});
   } catch(err){return fail(res,err);}
 });
@@ -259,7 +252,7 @@ router.delete('/plans/:id',async(req,res)=>{
     if(linked){await conn.rollback();return res.status(409).json({error:'A budget with linked receipts must be retained.'});}
     if(plan.shopping_list_id){
       const [[list]]=await conn.query('SELECT id,status FROM shopping_lists WHERE id=? FOR UPDATE',[plan.shopping_list_id]);
-      const [[purchase]]=await conn.query('SELECT id FROM shopping_list_items WHERE list_id=? AND (purchased=1 OR COALESCE(received_quantity,0)>0) LIMIT 1 FOR UPDATE',[plan.shopping_list_id]);
+      const [[purchase]]=await conn.query('SELECT id FROM shopping_list_items WHERE list_id=? AND purchased=1 LIMIT 1 FOR UPDATE',[plan.shopping_list_id]);
       if((list&&list.status!=='Draft')||purchase){await conn.rollback();return res.status(409).json({error:'This shopping list has been purchased or is no longer a draft, so the budget cannot be deleted.'});}
       await conn.query('DELETE FROM shopping_list_items WHERE list_id=?',[plan.shopping_list_id]);
       await conn.query('DELETE FROM shopping_lists WHERE id=?',[plan.shopping_list_id]);
