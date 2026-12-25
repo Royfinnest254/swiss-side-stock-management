@@ -1209,18 +1209,12 @@ router.patch('/shopping-lists/:id/items/:itemId/purchase', async (req, res) => {
   const { supplier, receipt_number = '', received_quantity, unit_price, notes, transaction_date, posting_key, source_table, inventory_item_id } = req.body || {};
   const receivedQty = Number(received_quantity);
   const actualUnitPrice = Number(unit_price);
-  const validTransactionDate = transaction_date == null || (
-    typeof transaction_date === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(transaction_date) &&
-    !Number.isNaN(Date.parse(`${transaction_date}T00:00:00Z`)) &&
-    new Date(`${transaction_date}T00:00:00Z`).toISOString().slice(0, 10) === transaction_date
-  );
   if (typeof supplier !== 'string' || !supplier.trim() || supplier.trim().length > 180 ||
       typeof receipt_number !== 'string' || receipt_number.length > 120 ||
       !Number.isFinite(receivedQty) || receivedQty <= 0 || receivedQty >= 1e9 ||
       !Number.isFinite(actualUnitPrice) || actualUnitPrice < 0 || actualUnitPrice >= 1e9 ||
       typeof posting_key !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(posting_key) ||
-      !validTransactionDate) {
+      (transaction_date && (!/^\d{4}-\d{2}-\d{2}$/.test(transaction_date) || Number.isNaN(Date.parse(`${transaction_date}T00:00:00Z`)) || new Date(`${transaction_date}T00:00:00Z`).toISOString().slice(0,10) !== transaction_date)))) {
     return res.status(400).json({ error: 'Enter the supplier, actual received quantity, unit price, date, and a valid posting key.' });
   }
   const receiveDate = transaction_date || new Date().toISOString().slice(0, 10);
