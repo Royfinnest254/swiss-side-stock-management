@@ -3,8 +3,9 @@ const pool = require('../db');
 const path = require('path');
 const PDFDocument = require('pdfkit');
 const { requireAuth } = require('../middleware/auth');
-const { sendCustomEmail } = require('../services/email');
+const { sendCustomEmail, sendDetailedReportWithAttachment } = require('../services/email');
 const { generateActivityPDFBuffer } = require('../services/reportPdf');
+const { applyReceivedPurchase } = require('../services/inventoryReceiving');
 
 function isValidReportRange(from, to) {
   const isDate = value => {
@@ -1076,6 +1077,8 @@ router.delete('/shopping-lists/:id', async (req, res) => {
   try {
     const [[plan]]=await pool.query('SELECT id FROM kitchen_budget_plans WHERE shopping_list_id=? LIMIT 1',[req.params.id]);
     if(plan)return res.status(409).json({error:'Delete this linked draft from Weekly Shopping → Saved budgets.'});
+    const [[received]]=await pool.query('SELECT id FROM shopping_list_items WHERE list_id=? AND (purchased=1 OR COALESCE(received_quantity,0)>0) LIMIT 1',[req.params.id]);
+    if(received)return res.status(409).json({error:'This list has received stock and must remain in the records.'});
     await pool.query('DELETE FROM shopping_lists WHERE id = ?', [req.params.id]);
     res.json({ success: true });
   } catch (err) {
@@ -1148,11 +1151,10 @@ router.delete('/shopping-lists/:id/items/:itemId', async (req, res) => {
   try {
     const [lists] = await pool.query('SELECT list_type FROM shopping_lists WHERE id = ?', [req.params.id]);
     if (!lists.length) return res.status(404).json({ error: 'Shopping list not found.' });
-    if (lists[0].list_type === 'reorder') {
-      await pool.query('UPDATE shopping_list_items SET is_included = 0 WHERE list_id = ? AND id = ? AND purchased = 0', [req.params.id, req.params.itemId]);
-    } else {
-      await pool.query('DELETE FROM shopping_list_items WHERE list_id = ? AND id = ?', [req.params.id, req.params.itemId]);
-    }
+    const [result] = lists[0].list_type === 'reorder'
+      ? await pool.query('UPDATE shopping_list_items SET is_included = 0 WHERE list_id = ? AND id = ? AND purchased = 0 AND COALESCE(received_quantity,0) = 0', [req.params.id, req.params.itemId])
+      : await pool.query('DELETE FROM shopping_list_items WHERE list_id = ? AND id = ? AND purchased = 0 AND COALESCE(received_quantity,0) = 0', [req.params.id, req.params.itemId]);
+    if (!result.affectedRows) return res.status(409).json({ error: 'This item has already been received or cannot be changed.' });
     res.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -1165,12 +1167,12 @@ router.put('/shopping-lists/:id/items/:itemId', async (req, res) => {
   if (req.body.is_included !== undefined && req.body.name === undefined) {
     try {
       const [result] = await pool.query(
-        'UPDATE shopping_list_items SET is_included = ? WHERE list_id = ? AND id = ? AND purchased = 0',
+        'UPDATE shopping_list_items SET is_included = ? WHERE list_id = ? AND id = ? AND purchased = 0 AND COALESCE(received_quantity,0) = 0',
         [req.body.is_included ? 1 : 0, req.params.id, req.params.itemId]
       );
       if (!result.affectedRows) {
-        const [existing] = await pool.query('SELECT id, purchased FROM shopping_list_items WHERE list_id = ? AND id = ? LIMIT 1', [req.params.id, req.params.itemId]);
-        if (!existing.length || existing[0].purchased) return res.status(404).json({ error: 'Draft line not found or already purchased.' });
+        const [existing] = await pool.query('SELECT id, purchased, received_quantity FROM shopping_list_items WHERE list_id = ? AND id = ? LIMIT 1', [req.params.id, req.params.itemId]);
+        if (!existing.length || existing[0].purchased || Number(existing[0].received_quantity || 0) > 0) return res.status(409).json({ error: 'This line has been received and cannot be changed.' });
       }
       return res.json({ success: true, is_included: req.body.is_included ? 1 : 0 });
     } catch (err) {
@@ -1188,12 +1190,13 @@ router.put('/shopping-lists/:id/items/:itemId', async (req, res) => {
   const total = qty * price;
 
   try {
-    await pool.query(
-      `UPDATE shopping_list_items 
+    const [result] = await pool.query(
+      `UPDATE shopping_list_items
        SET name = ?, department = ?, suggested_quantity = ?, unit = ?, price_per_unit = ?, total_cost = ?, notes = ?, is_edited = 1
-       WHERE list_id = ? AND id = ?`,
+       WHERE list_id = ? AND id = ? AND purchased = 0 AND COALESCE(received_quantity,0) = 0`,
       [name, department || 'General', qty, unit || 'pcs', price, total, notes || null, req.params.id, req.params.itemId]
     );
+    if (!result.affectedRows) return res.status(409).json({ error: 'This line has already been received and cannot be edited.' });
     res.json({ success: true, name, department, suggested_quantity: qty, unit, price_per_unit: price, total_cost: total });
   } catch (err) {
     console.error(err);
@@ -1203,147 +1206,97 @@ router.put('/shopping-lists/:id/items/:itemId', async (req, res) => {
 
 // PATCH /api/reports/shopping-lists/:id/items/:itemId/purchase
 router.patch('/shopping-lists/:id/items/:itemId/purchase', async (req, res) => {
-  const actual_price_paid = req.body.actual_price_paid !== undefined ? req.body.actual_price_paid : req.body.price_paid;
-  const { notes, transaction_date } = req.body;
-  
-  let actualPricePaid = actual_price_paid;
-  if (actualPricePaid === undefined) {
-    actualPricePaid = 0;
+  const { supplier, receipt_number = '', received_quantity, unit_price, notes, transaction_date, posting_key, source_table, inventory_item_id } = req.body || {};
+  const receivedQty = Number(received_quantity);
+  const actualUnitPrice = Number(unit_price);
+  if (typeof supplier !== 'string' || !supplier.trim() || supplier.trim().length > 180 ||
+      typeof receipt_number !== 'string' || receipt_number.length > 120 ||
+      !Number.isFinite(receivedQty) || receivedQty <= 0 || receivedQty >= 1e9 ||
+      !Number.isFinite(actualUnitPrice) || actualUnitPrice < 0 || actualUnitPrice >= 1e9 ||
+      typeof posting_key !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(posting_key) ||
+      (transaction_date && (!/^\d{4}-\d{2}-\d{2}$/.test(transaction_date) || Number.isNaN(Date.parse(`${transaction_date}T00:00:00Z`)) || new Date(`${transaction_date}T00:00:00Z`).toISOString().slice(0,10) !== transaction_date)))) {
+    return res.status(400).json({ error: 'Enter the supplier, actual received quantity, unit price, date, and a valid posting key.' });
   }
-  const actualPrice = parseFloat(actualPricePaid);
-  if (isNaN(actualPrice) || actualPrice < 0) {
-    return res.status(400).json({ error: 'Valid actual price paid is required (must be >= 0).' });
+  const receiveDate = transaction_date || new Date().toISOString().slice(0, 10);
+  if (new Date(`${receiveDate}T00:00:00Z`) > new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`)) {
+    return res.status(400).json({ error: 'Receipt date cannot be in the future.' });
   }
-
-  if (transaction_date) {
-    const selectedDate = new Date(transaction_date);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    if (selectedDate > today) {
-      return res.status(400).json({ error: 'Purchase/Restock date cannot be in the future.' });
-    }
-  }
-
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-
-    // 1. Fetch item
-    const [items] = await connection.query(
-      'SELECT * FROM shopping_list_items WHERE list_id = ? AND id = ?',
-      [req.params.id, req.params.itemId]
-    );
-    if (!items.length) {
-      await connection.rollback();
-      connection.release();
-      return res.status(404).json({ error: 'Procurement item not found.' });
-    }
-    const item = items[0];
-    if (Number(item.is_included) === 0) {
-      await connection.rollback();
-      connection.release();
-      return res.status(400).json({ error: 'Include this line in the draft before recording its purchase.' });
-    }
-
-    const suggestedQty = item.suggested_quantity || 1;
-    const totalPaid = actualPrice * suggestedQty;
-
-    // 2. Mark item as purchased
-    await connection.query(
-      `UPDATE shopping_list_items
-       SET purchased = 1,
-           purchased_by = ?,
-           purchased_at = COALESCE(?, NOW()),
-           actual_price_paid = ?,
-           total_cost = ?,
-           notes = COALESCE(?, notes)
-       WHERE id = ?`,
-      [req.user.id, transaction_date || null, actualPrice, totalPaid, notes || null, item.id]
-    );
-
-    // 3. Automate replenishment in respective department
-    const dept = (item.department || '').trim().toLowerCase();
-    
-    const tableMapping = {
-      kitchen: { items: 'kitchen_items', trans: 'kitchen_transactions', key: 'item_id' },
-      spa: { items: 'spa_items', trans: 'spa_transactions', key: 'item_id' },
-      shop: { items: 'shop_items', trans: 'shop_transactions', key: 'item_id' },
-      gym: { items: 'gym_inventory', trans: 'gym_transactions', key: 'item_id' },
-      supplies: { items: 'supplies_items', trans: 'supplies_transactions', key: 'item_id' },
-      laundry: { items: 'laundry_items', trans: 'laundry_transactions', key: 'item_id' },
-      'general supplies': { items: 'general_supplies', trans: null, key: 'item_id' }
-    };
-
-    const target = item.source_table && reorderSources.some(([table]) => table === item.source_table)
-      ? { items: item.source_table, trans: item.source_table === 'general_supplies' ? null : `${item.source_table.replace('_items', '').replace('gym_inventory', 'gym')}_transactions`, key: 'item_id' }
-      : tableMapping[dept];
-    if (target) {
-      const [invItems] = item.inventory_item_id && item.source_table
-        ? await connection.query(`SELECT id, unit, item_type FROM \`${target.items}\` WHERE id = ? AND is_active = 1 LIMIT 1`, [item.inventory_item_id])
-        : await connection.query(
-          `SELECT id, unit, item_type FROM \`${target.items}\` WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND is_active = 1 LIMIT 1`,
-          [item.name]
-        );
-      
-      if (invItems.length && (invItems[0].item_type || 'stocked') === 'stocked') {
-        const invItemId = invItems[0].id;
-        // Restock quantity
-        await connection.query(
-          `UPDATE \`${target.items}\` SET quantity = quantity + ?, last_restocked_at = NOW() WHERE id = ?`,
-          [suggestedQty, invItemId]
-        );
-        // Log transaction record
-        if (target.trans) {
-          await connection.query(
-            `INSERT INTO \`${target.trans}\` (${target.key}, action, quantity, unit, transaction_date, reason, action_by)
-             VALUES (?, 'restock', ?, ?, COALESCE(?, CURDATE()), ?, ?)`,
-            [invItemId, suggestedQty, invItems[0].unit || item.unit, transaction_date || null, `Automated procurement restock: List #${req.params.id}`, req.user.id]
-          );
-        } else {
-          await connection.query(
-            `INSERT INTO transactions (item_id, item_source, item_name, type, quantity, unit, person, notes, created_at, recorded_by_user_id)
-             SELECT ?, 'general_supplies', name, 'RESTOCK', ?, unit, ?, ?, COALESCE(?, NOW()), ? FROM general_supplies WHERE id = ?`,
-            [invItemId, suggestedQty, req.user.display_name || req.user.email, `Automated procurement restock: List #${req.params.id}`, transaction_date || null, req.user.id, invItemId]
-          ).catch(err => console.error('[General Supplies Procurement Log Error]', err.message));
-        }
-      } else if (!invItems.length) {
-        // If an item is missing, log a restock_failed warning to audit_logs
-        await connection.query(
-          'INSERT INTO audit_logs (user_id, action, module, details) VALUES (?, "RESTOCK_FAILED", ?, ?)',
-          [
-            req.user.id,
-            item.department || 'Procurement',
-            `Failed restock: Item '${item.name}' (qty: ${suggestedQty}) not found in ${item.department} inventory. List #${req.params.id}`
-          ]
-        );
+    const [[list]] = await connection.query('SELECT id FROM shopping_lists WHERE id = ? FOR UPDATE', [req.params.id]);
+    if (!list) { await connection.rollback(); return res.status(404).json({ error: 'Shopping list not found.' }); }
+    const [[replay]] = await connection.query('SELECT id, receipt_id, shopping_list_item_id FROM inventory_receipt_lines WHERE posting_key = ? LIMIT 1 FOR UPDATE', [posting_key]);
+    if (replay) {
+      if (Number(replay.shopping_list_item_id) !== Number(req.params.itemId)) {
+        await connection.rollback();
+        return res.status(409).json({ error: 'This receipt retry key was already used for a different shopping list line.' });
       }
+      await connection.commit();
+      return res.json({ success: true, replayed: true, receipt_id: replay.receipt_id });
     }
+    const [[item]] = await connection.query('SELECT * FROM shopping_list_items WHERE list_id = ? AND id = ? FOR UPDATE', [req.params.id, req.params.itemId]);
+    if (!item) { await connection.rollback(); return res.status(404).json({ error: 'Shopping list item not found.' }); }
+    if (Number(item.is_included) === 0) { await connection.rollback(); return res.status(400).json({ error: 'Include this item before receiving it.' }); }
+    if (Number(item.purchased) === 1) { await connection.rollback(); return res.status(409).json({ error: 'This list line is already fully received.' }); }
 
-    const [[{ count }]] = await connection.query(
-      'SELECT COUNT(*) as count FROM shopping_list_items WHERE list_id = ? AND purchased = 0',
-      [req.params.id]
-    ).catch(() => [[{ count: 1 }]]); // if column missing, don't auto-complete list
-    if (count === 0) {
-      await connection.query(
-        'UPDATE shopping_lists SET status = "Completed", completed_at = NOW() WHERE id = ?',
-        [req.params.id]
-      );
+    const table = source_table || item.source_table;
+    const id = Number(inventory_item_id || item.inventory_item_id);
+    if (!table || !Number.isSafeInteger(id) || id < 1 || !reorderSources.some(([allowed]) => allowed === table)) {
+      await connection.rollback();
+      return res.status(409).json({ error: 'Link this shopping list item to the correct inventory item before receiving it. No stock was changed.' });
+    }
+    const [[stockItem]] = await connection.query(`SELECT id, name, unit, item_type FROM \`${table}\` WHERE id = ? AND is_active = 1 AND COALESCE(is_folder,0) = 0 FOR UPDATE`, [id]);
+    if (!stockItem) { await connection.rollback(); return res.status(409).json({ error: 'The selected inventory item is unavailable. No stock was changed.' }); }
+    if (String(item.unit || '').trim().toLowerCase() !== String(stockItem.unit || '').trim().toLowerCase()) {
+      await connection.rollback();
+      return res.status(409).json({ error: `The list unit (${item.unit || 'not set'}) does not match the inventory unit (${stockItem.unit || 'not set'}). Update the list item or choose a matching item before receiving.` });
+    }
+    if ((stockItem.item_type || 'stocked') === 'tracked') { await connection.rollback(); return res.status(400).json({ error: 'Tracked items cannot be received as stock.' }); }
+
+    const title = `Shopping list #${req.params.id}`;
+    let receiptId;
+    if (receipt_number.trim()) {
+      const [[sameReference]] = await connection.query("SELECT id, receipt_title FROM inventory_receipts WHERE supplier_name = ? AND receipt_number = ? AND status = 'posted' LIMIT 1 FOR UPDATE", [supplier.trim(), receipt_number.trim()]);
+      if (sameReference && sameReference.receipt_title !== title) {
+        await connection.rollback();
+        return res.status(409).json({ error: 'This supplier and receipt number are already recorded. Open that receipt to avoid posting the same purchase twice.' });
+      }
+      if (sameReference) receiptId = sameReference.id;
+    }
+    const lineTotal = receivedQty * actualUnitPrice;
+    if (!receiptId) {
+      const [created] = await connection.query("INSERT INTO inventory_receipts (supplier_name, receipt_number, receipt_title, folder_name, purchase_date, currency, total, status, created_by, posted_by, posted_at) VALUES (?, ?, ?, 'Manual purchases', ?, 'KES', ?, 'posted', ?, ?, NOW())", [supplier.trim(), receipt_number.trim() || null, title, receiveDate, lineTotal, req.user.id, req.user.id]);
+      receiptId = created.insertId;
     } else {
-      await connection.query(
-        'UPDATE shopping_lists SET status = "Draft", completed_at = NULL WHERE id = ?',
-        [req.params.id]
-      );
+      await connection.query('UPDATE inventory_receipts SET total = COALESCE(total,0) + ? WHERE id = ?', [lineTotal, receiptId]);
     }
+    await connection.query('INSERT INTO inventory_receipt_lines (receipt_id, extracted_name, extracted_quantity, extracted_unit, unit_price, line_total, source_table, inventory_item_id, accepted_quantity, accepted_unit, posting_key, shopping_list_item_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', [receiptId, stockItem.name, receivedQty, stockItem.unit, actualUnitPrice, lineTotal, table, id, receivedQty, stockItem.unit, posting_key, item.id]);
 
+    const priorQty = Number(item.received_quantity || 0);
+    const priorTotal = Number(item.actual_total_paid || 0);
+    const nextQty = priorQty + receivedQty;
+    const nextTotal = priorTotal + lineTotal;
+    const plannedQty = Number(item.suggested_quantity || item.quantity || 0);
+    const complete = plannedQty > 0 && nextQty + 0.000001 >= plannedQty;
+    const [recentPrices] = await connection.query("SELECT l.unit_price FROM inventory_receipt_lines l JOIN inventory_receipts r ON r.id=l.receipt_id WHERE l.source_table=? AND l.inventory_item_id=? AND r.status='posted' AND l.unit_price>0 ORDER BY r.purchase_date DESC,r.id DESC LIMIT 3", [table, id]);
+    const recentAverage = recentPrices.length ? recentPrices.reduce((sum, row) => sum + Number(row.unit_price), 0) / recentPrices.length : actualUnitPrice;
+    const movement = await applyReceivedPurchase(connection, {
+      sourceTable: table, item: stockItem, quantity: receivedQty, unitPrice: actualUnitPrice,
+      effectiveUnitPrice: recentAverage, transactionDate: receiveDate, supplier: supplier.trim(),
+      reason: `${title}${receipt_number.trim() ? ` · Receipt ${receipt_number.trim()}` : ''}`, user: req.user
+    });
+    await connection.query('UPDATE shopping_list_items SET source_table = ?, inventory_item_id = ?, received_quantity = ?, actual_total_paid = ?, actual_price_paid = ?, purchased = ?, purchased_by = ?, purchased_at = ?, notes = COALESCE(?, notes) WHERE list_id = ? AND id = ?', [table, id, nextQty, nextTotal, nextQty ? nextTotal / nextQty : 0, complete ? 1 : 0, req.user.id, complete ? new Date(`${receiveDate}T12:00:00Z`) : null, notes || null, req.params.id, item.id]);
+    const [[{ count }]] = await connection.query('SELECT COUNT(*) AS count FROM shopping_list_items WHERE list_id = ? AND is_included = 1 AND purchased = 0', [req.params.id]);
+    if (count === 0) await connection.query('UPDATE shopping_lists SET status = "Completed", completed_at = NOW() WHERE id = ?', [req.params.id]);
+    else await connection.query('UPDATE shopping_lists SET status = CASE WHEN status = "Ordered" THEN status ELSE "Draft" END, completed_at = NULL WHERE id = ?', [req.params.id]);
     await connection.commit();
-    res.json({ success: true, allCompleted: count === 0 });
+    res.json({ success: true, receipt_id: receiptId, received_quantity: nextQty, planned_quantity: plannedQty, complete, allCompleted: count === 0, stock_updated: movement.stockUpdated });
   } catch (err) {
     await connection.rollback();
-    console.error('[Purchase Error]', err);
-    res.status(500).json({ error: 'Server transaction failure.' });
-  } finally {
-    connection.release();
-  }
+    console.error('[Shopping list receiving]', err);
+    res.status(503).json({ error: 'Receipt could not be posted. No stock changes were committed. Check the backend log and receiving schema.' });
+  } finally { connection.release(); }
 });
 
 // GET /api/reports/shopping-lists/:id/pdf — Download PDF statement of a shopping list
@@ -1419,7 +1372,7 @@ function generateShoppingListPDF(list, items) {
       const totalItems = items.length;
       const completedItems = items.filter(i => i.purchased).length;
       const totalEstPrice = items.reduce((sum, item) => sum + (parseFloat(item.suggested_quantity || item.quantity || 1) * parseFloat(item.price_per_unit || 0)), 0);
-      const totalActualPrice = items.reduce((sum, item) => sum + (item.purchased ? (parseFloat(item.actual_price_paid || item.price_paid || 0) * parseFloat(item.suggested_quantity || item.quantity || 1)) : 0), 0);
+      const totalActualPrice = items.reduce((sum, item) => sum + Number(item.actual_total_paid || (item.purchased ? (parseFloat(item.actual_price_paid || item.price_paid || 0) * parseFloat(item.suggested_quantity || item.quantity || 1)) : 0)), 0);
 
       doc.roundedRect(40, 140, 515, 48, 7).fill(lightGray);
       doc.fillColor(brown).font('Helvetica-Bold').fontSize(9).text('SHOPPING SUMMARY', 52, 150);
@@ -1498,11 +1451,11 @@ function generateShoppingListPDF(list, items) {
         doc.fillColor(gray).font('Helvetica');
         doc.text(`KES ${parseFloat(item.price_per_unit || 0).toLocaleString()}`, 395, y + (rowHeight / 2) - 4, { width: 75, height: 10, align: 'right', lineBreak: false, ellipsis: true });
 
-        const itemTotal = item.purchased 
-          ? (parseFloat(item.actual_price_paid || item.price_paid || 0) * parseFloat(item.suggested_quantity || item.quantity || 1))
+        const itemTotal = Number(item.received_quantity || 0) > 0
+          ? Number(item.actual_total_paid || 0)
           : (parseFloat(item.suggested_quantity || item.quantity || 1) * parseFloat(item.price_per_unit || 0));
 
-        doc.fillColor(item.purchased ? '#059669' : charcoal).font('Helvetica-Bold');
+        doc.fillColor(Number(item.received_quantity || 0) > 0 ? '#059669' : charcoal).font('Helvetica-Bold');
         doc.text(`KES ${itemTotal.toLocaleString()}`, 475, y + (rowHeight / 2) - 4, { width: 75, height: 10, align: 'right', lineBreak: false, ellipsis: true });
 
         y += rowHeight;
