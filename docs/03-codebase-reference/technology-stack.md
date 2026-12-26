@@ -13,7 +13,7 @@ This page records technologies confirmed from package manifests, source files, a
 | HTML | Frontend entry HTML and generated/static page shells | Browser document structure. |
 | YAML | `.github/workflows/deploy.yml` | GitHub Actions deployment workflow. |
 | JSON | `package.json`, lock files, app data/config | Dependency manifests, resolved dependency versions, and API data. |
-| Bash | `backend/scripts/backup.sh` | A MySQL backup helper. It currently contains hard-coded fallback credentials; see the security finding in the progress record. |
+| Bash | `backend/scripts/backup.sh` | A MySQL backup helper. It reads credentials from a private cPanel file and writes a compressed backup outside the public web folder. |
 | SVG | Favicon and icon files | Vector interface and browser icons. |
 
 There is no TypeScript source in the inspected application tree. The repository does not declare a client-side state-management library such as Redux; individual screens use React state/hooks.

@@ -1,39 +1,65 @@
-#!/bin/bash
-# =========================================================================
-# SWISS SIDE DB BACKUP SCRIPT
-# This script dumps the MySQL database, compresses the output to save space,
-# and cleans up backups older than 30 days.
-#
-# To run this script daily at 2:00 AM, add the following cron job:
-# 0 2 * * * /path/to/backup.sh
-# =========================================================================
+#!/usr/bin/env bash
+# Create one compressed MySQL/MariaDB backup without putting a password in
+# this script or the cron command. Configure credentials in $HOME/.my.cnf.
+set -Eeuo pipefail
+umask 077
 
-# Strict error handling
-set -e
+PATH="/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+export PATH
 
-DB_USER="${DB_USER:-swisiuoy_swiss_user}"
-DB_PASS="${DB_PASS:-@Synchro2026}"
 DB_NAME="${DB_NAME:-swisiuoy_swiss_side_db}"
-DB_HOST="${DB_HOST:-localhost}"
+MYSQL_DEFAULTS_FILE="${MYSQL_DEFAULTS_FILE:-$HOME/.my.cnf}"
+BACKUP_DIR="${BACKUP_DIR:-$HOME/backups/swiss-side}"
 
-# Target backup directory (defaults to a directory in the user's home)
-BACKUP_DIR="${BACKUP_DIR:-$HOME/swissside_backups}"
-DATE=$(date +"%Y-%m-%d_%H-%M-%S")
-BACKUP_FILE="$BACKUP_DIR/swiss_side_backup_$DATE.sql"
+if [[ ! "$DB_NAME" =~ ^[A-Za-z0-9_]+$ ]]; then
+  echo "DB_NAME must contain only letters, numbers, and underscores." >&2
+  exit 2
+fi
 
-# 1. Create target backup directory if it does not exist
+if [[ ! -r "$MYSQL_DEFAULTS_FILE" ]]; then
+  echo "Database credentials file is missing or unreadable: $MYSQL_DEFAULTS_FILE" >&2
+  echo "Create it with a [client] section; do not put a password in this script or cron." >&2
+  exit 2
+fi
+
+# Keep the credentials file private when the script is run from cPanel cron.
+chmod 600 "$MYSQL_DEFAULTS_FILE"
+
+if command -v mariadb-dump >/dev/null 2>&1; then
+  DUMP_BIN="$(command -v mariadb-dump)"
+elif command -v mysqldump >/dev/null 2>&1; then
+  DUMP_BIN="$(command -v mysqldump)"
+else
+  echo "Neither mariadb-dump nor mysqldump is available on this host." >&2
+  exit 127
+fi
+
+if ! command -v gzip >/dev/null 2>&1; then
+  echo "gzip is not available on this host." >&2
+  exit 127
+fi
+
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
 
-# 2. Execute mysqldump
-echo "Starting database dump for database: $DB_NAME..."
-mysqldump -h "$DB_HOST" -u "$DB_USER" -p"$DB_PASS" "$DB_NAME" > "$BACKUP_FILE"
+STAMP="$(date '+%Y-%m-%d_%H-%M-%S')"
+FINAL_FILE="$BACKUP_DIR/${DB_NAME}_${STAMP}.sql.gz"
+TEMP_FILE="$(mktemp "$BACKUP_DIR/.${DB_NAME}.XXXXXX.tmp")"
+trap 'rm -f "$TEMP_FILE"' EXIT
 
-# 3. Gzip file to compress
-echo "Compressing backup file..."
-gzip "$BACKUP_FILE"
+echo "Creating database backup: $DB_NAME"
+"$DUMP_BIN" \
+  --defaults-extra-file="$MYSQL_DEFAULTS_FILE" \
+  --single-transaction \
+  --quick \
+  --routines \
+  --triggers \
+  --events \
+  "$DB_NAME" | gzip -c > "$TEMP_FILE"
 
-# 4. Remove backups older than 30 days to free up space
-echo "Cleaning up backups older than 30 days..."
-find "$BACKUP_DIR" -type f -name "swiss_side_backup_*.sql.gz" -mtime +30 -delete
+gzip -t "$TEMP_FILE"
+mv -- "$TEMP_FILE" "$FINAL_FILE"
+chmod 600 "$FINAL_FILE"
+trap - EXIT
 
-echo "Database backup process completed successfully! File location: ${BACKUP_FILE}.gz"
+echo "Backup created and compressed: $FINAL_FILE"
