@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Menu, LogOut, ArrowLeft, Plus } from 'lucide-react';
+import { Menu, LogOut, ArrowLeft, Plus, MapPin } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import api from '../lib/api';
@@ -13,6 +13,8 @@ export default function TopBar({ onMenuClick, preview = false, previewTitle = nu
     displayName: preview ? 'Roy Chumba' : localStorage.getItem('swiss_side_display_name') || userEmail.split('@')[0],
     profilePhoto: preview ? null : localStorage.getItem('swiss_side_photo') || null,
   });
+  const [locations, setLocations] = useState([]);
+  const [locationId, setLocationId] = useState(localStorage.getItem('swiss_side_location_id') || '');
   const displayName = profile.displayName;
   const profilePhoto = profile.profilePhoto;
 
@@ -30,6 +32,33 @@ export default function TopBar({ onMenuClick, preview = false, previewTitle = nu
       else localStorage.removeItem('swiss_side_photo');
     }).catch(() => {});
   }, [preview]);
+
+  useEffect(() => {
+    if (preview) return undefined;
+    let cancelled=false,attempt=0,timer;
+    const load=()=>api.get('/locations').then(data=>{
+      if(cancelled)return;
+      const rows = data?.locations || [];
+      setLocations(rows);
+      const stored = localStorage.getItem('swiss_side_location_id');
+      const main = rows.find(row => row.name === 'Main Building');
+      const selected = stored === 'all' || rows.some(row => String(row.id) === stored) ? stored : String(main?.id || rows[0]?.id || 'all');
+      setLocationId(selected);
+      localStorage.setItem('swiss_side_location_id', selected);
+      if (stored !== selected) window.location.reload();
+    }).catch(()=>{
+      if(!cancelled&&attempt<4){attempt+=1;timer=window.setTimeout(load,1500);}
+    });
+    load();
+    return()=>{cancelled=true;if(timer)window.clearTimeout(timer);};
+  }, [preview]);
+
+  const changeLocation = event => {
+    const next = event.target.value;
+    setLocationId(next);
+    localStorage.setItem('swiss_side_location_id', next);
+    window.location.reload();
+  };
 
   useEffect(() => {
     const handleProfileUpdate = event => {
@@ -87,6 +116,7 @@ export default function TopBar({ onMenuClick, preview = false, previewTitle = nu
       </div>
 
       <div className="flex items-center gap-2 md:gap-4">
+        {!preview && locations.length > 0 && <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#E7D9D1] bg-[#FFFCFA] px-2.5 py-1.5 text-xs font-bold text-[#704538]" title="Choose the building or store shown in inventory"><MapPin size={15}/><span className="hidden sm:inline">Location</span><select aria-label="Inventory location" value={locationId} onChange={changeLocation} className="max-w-32 bg-transparent text-xs font-bold outline-none sm:max-w-40"><option value="all">All Buildings</option>{locations.map(row=><option key={row.id} value={String(row.id)}>{row.name}</option>)}</select></label>}
         {!preview&&<button type="button" onClick={()=>navigate('/needs?new=request')} className="btn-secondary inline-flex items-center gap-1 px-3 py-2" aria-label="Log request"><Plus size={16}/><span className="hidden sm:inline text-xs font-bold">Log request</span></button>}
         {/* Name + Role */}
         <div className="hidden md:flex flex-col text-right">

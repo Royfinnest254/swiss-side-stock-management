@@ -3,6 +3,7 @@ const pool = require('../db');
 const { requireAuth, requireAdmin, requireStaff } = require('../middleware/auth');
 const { convertPurchaseToStock, unitCostPerBaseUnit, priceVariancePercent, resolvePurchaseConversion } = require('../utils/inventoryQuantity');
 const { departments, isDepartmentItemAllowed } = require('../utils/planningRules');
+const { applyStockDelta, getMainLocationId } = require('../utils/locations');
 router.use(requireAuth, requireStaff);
 const tables = {
   kitchen_items:'kitchen_transactions', spa_items:'spa_transactions', shop_items:'shop_transactions',
@@ -12,8 +13,12 @@ const tables = {
 const positive = x => x !== '' && x != null && Number.isFinite(Number(x)) && Number(x)>0 && Number(x)<1e9;
 const dateOK = x => typeof x==='string' && /^\d{4}-\d{2}-\d{2}$/.test(x) &&
   !Number.isNaN(Date.parse(x)) && new Date(x).toISOString().slice(0,10)===x;
+async function getCentralLocationId(db){const [[row]]=await db.query("SELECT id FROM locations WHERE name='Central Store' AND is_active=1 LIMIT 1");return row?.id||null;}
 router.post('/purchases', requireAdmin, async (req,res) => {
   const {supplier,reference='',date,lines,confirmSpikes=false,printedTotal=null} = req.body || {};
+  let receivingLocationId=Number(req.body?.location_id||req.get('x-location-id'));
+  if(!Number.isSafeInteger(receivingLocationId)||receivingLocationId<1)receivingLocationId=await getCentralLocationId(pool);
+  if(!receivingLocationId)return res.status(400).json({error:'Select a receiving location before posting this purchase.'});
   if(typeof supplier!=='string'||!supplier.trim()||supplier.length>180||typeof reference!=='string'||reference.length>120||
     !dateOK(date)||!Array.isArray(lines)||!lines.length||lines.length>200||
     lines.some(l=>!l||!Object.hasOwn(tables,l.source_table)||!Number.isSafeInteger(Number(l.id))||Number(l.id)<1||
@@ -27,6 +32,8 @@ router.post('/purchases', requireAdmin, async (req,res) => {
   const conn=await pool.getConnection();
   try {
     await conn.beginTransaction();
+    const [[receivingLocation]]=await conn.query('SELECT id FROM locations WHERE id=? AND is_active=1',[receivingLocationId]);
+    if(!receivingLocation){await conn.rollback();return res.status(400).json({error:'The receiving location is unavailable.'});}
     if(reference.trim()){
       const [[duplicate]]=await conn.query('SELECT id FROM inventory_receipts WHERE supplier_name=? AND receipt_number=? AND status=\'posted\' LIMIT 1 FOR UPDATE',[supplier.trim(),reference.trim()]);
       if(duplicate){await conn.rollback();return res.status(409).json({error:'A posted receipt already uses this supplier and reference.'});}
@@ -45,8 +52,8 @@ router.post('/purchases', requireAdmin, async (req,res) => {
     }
     const spikes=prepared.filter(l=>l.spike).map(l=>({name:l.item.name,previous:l.average,price:l.price}));
     if(spikes.length&&!confirmSpikes){await conn.rollback();return res.status(409).json({error:'Confirm the unusual unit prices before posting.',spikes});}
-    const [receipt]=await conn.query("INSERT INTO inventory_receipts (supplier_name,receipt_number,receipt_title,folder_name,purchase_date,currency,total,status,created_by,posted_by,posted_at) VALUES (?,?,?,'Manual purchases',?,'KES',?,'posted',?,?,NOW())",
-      [supplier.trim(),reference.trim()||null,(supplier.trim()+' · '+(reference.trim()||date)).slice(0,120),date,total,req.user.id,req.user.id]);
+    const [receipt]=await conn.query("INSERT INTO inventory_receipts (supplier_name,receipt_number,receipt_title,folder_name,purchase_date,currency,total,status,location_id,created_by,posted_by,posted_at) VALUES (?,?,?,'Manual purchases',?,'KES',?,'posted',?,?,?,NOW())",
+      [supplier.trim(),reference.trim()||null,(supplier.trim()+' · '+(reference.trim()||date)).slice(0,120),date,total,receivingLocationId,req.user.id,req.user.id]);
     const staff=req.user.display_name||req.user.email;
     let stockedItemsUpdated=0;
     for(const l of prepared){
@@ -56,7 +63,9 @@ router.post('/purchases', requireAdmin, async (req,res) => {
       const average=hist.reduce((s,h)=>s+Number(h.unit_price),0)/hist.length;
       const keepsStock=(l.item.item_type||'stocked')==='stocked';
       if(keepsStock){
-        await conn.query('UPDATE `'+l.source_table+'` SET quantity=quantity+?,last_restocked_at=NOW(),unit_price=? WHERE id=?',[l.qty,average,l.id]);
+        const changed=await applyStockDelta(conn,{table:l.source_table,itemId:l.id,locationId:receivingLocationId,delta:l.qty,userId:req.user.id});
+        if(changed.error)throw new Error(changed.error);
+        await conn.query('UPDATE `'+l.source_table+'` SET last_restocked_at=NOW(),unit_price=? WHERE id=?',[average,l.id]);
         stockedItemsUpdated++;
       }else{
         await conn.query('UPDATE `'+l.source_table+'` SET unit_price=? WHERE id=?',[average,l.id]);
@@ -96,13 +105,13 @@ async function saveAlias(conn, {supplierId, rawName, sourceTable, itemId, userId
     [supplierId||null,supplierId||0,cleanName,normalized,department,purchaseUnit,Number(conversionFactor||1),sourceTable,itemId,userId]);
 }
 
-async function adjustStock(conn, req, sourceTable, itemId, quantity, direction, reason) {
+async function adjustStock(conn, req, sourceTable, itemId, quantity, direction, reason, locationId) {
   if(!Object.hasOwn(tables,sourceTable))throw new Error('Unknown stock department.');
   const [[item]]=await conn.query(`SELECT id,name,unit,quantity FROM \`${sourceTable}\` WHERE id=? AND is_active=1 AND COALESCE(is_folder,0)=0 FOR UPDATE`,[itemId]);
   if(!item)throw new Error('The selected inventory item no longer exists.');
-  const next=Number(item.quantity||0)+(direction*Number(quantity));
-  if(next < -0.0001)throw new Error(`Not enough recorded stock to reverse ${item.name}.`);
-  await conn.query(`UPDATE \`${sourceTable}\` SET quantity=? WHERE id=?`,[Math.max(0,next),itemId]);
+  locationId=locationId||await getCentralLocationId(conn);
+  const changed=await applyStockDelta(conn,{table:sourceTable,itemId,locationId,delta:direction*Number(quantity),userId:req.user.id});
+  if(changed.error)throw new Error(changed.error);
   const staff=req.user.display_name||req.user.email||'Staff';
   const signedAction=direction>0?'restock':'withdraw';
   if(sourceTable==='general_supplies') {
@@ -116,7 +125,7 @@ async function adjustStock(conn, req, sourceTable, itemId, quantity, direction, 
   return item;
 }
 
-async function postReceiptLine(conn, req, line) {
+async function postReceiptLine(conn, req, line, locationId) {
   if(line.is_posted||line.match_status==='EXCLUDED')return;
   if(line.match_status!=='MATCHED'||!line.source_table||!line.matched_item_id)throw new Error('Resolve all unlisted receipt lines before posting.');
   const sourceTable=line.source_table;
@@ -126,7 +135,7 @@ async function postReceiptLine(conn, req, line) {
   if(!(baseQuantity>0)||unitCost==null)throw new Error('Receipt line has an invalid quantity or conversion.');
   const [[item]]=await conn.query(`SELECT id,name,unit,base_unit,unit_price,item_type FROM \`${sourceTable}\` WHERE id=? AND is_active=1 AND COALESCE(is_folder,0)=0 FOR UPDATE`,[line.matched_item_id]);
   if(!item)throw new Error('The matched inventory item no longer exists.');
-  if(item.item_type!=='purchase_only') await adjustStock(conn,req,sourceTable,item.id,baseQuantity,1,`Receipt ${line.receipt_id}`);
+  if(item.item_type!=='purchase_only') await adjustStock(conn,req,sourceTable,item.id,baseQuantity,1,`Receipt ${line.receipt_id}`,locationId);
   await conn.query(`UPDATE \`${sourceTable}\` SET unit_price=? WHERE id=?`,[unitCost,item.id]);
   await conn.query(`UPDATE inventory_receipt_lines SET inventory_item_id=?,accepted_quantity=?,accepted_unit=?,conversion_factor=?,converted_stock_quantity=?,unit_price=?,is_posted=1 WHERE id=?`,
     [item.id,baseQuantity,item.base_unit||item.unit,factor,baseQuantity,unitCost,line.id]);
@@ -188,6 +197,8 @@ router.get('/item-matching/pending-count',async(_req,res)=>{
 
 router.post('/receipts/drafts',async(req,res)=>{
   const {supplier,reference='',date,payment_method='',notes='',lines}=req.body||{};
+  let receivingLocationId=Number(req.body?.location_id);
+  if(!Number.isSafeInteger(receivingLocationId)||receivingLocationId<1)receivingLocationId=await getCentralLocationId(pool);
   if(typeof supplier!=='string'||!supplier.trim()||supplier.length>180||typeof reference!=='string'||reference.length>120||typeof notes!=='string'||notes.length>2000||!dateOK(date)||!Array.isArray(lines)||!lines.length||lines.length>200||
     lines.some(line=>!line||typeof line.raw_name!=='string'||!line.raw_name.trim()||line.raw_name.length>180||!safePositive(line.quantity)||!safePositive(line.total)||
       (line.source_table&&!Object.hasOwn(tables,line.source_table))||(line.department&&!Object.hasOwn(departments,line.department))||
@@ -195,13 +206,15 @@ router.post('/receipts/drafts',async(req,res)=>{
   const conn=await pool.getConnection();
   try{
     await conn.beginTransaction();
+    const [[receivingLocation]]=await conn.query('SELECT id FROM locations WHERE id=? AND is_active=1',[receivingLocationId]);
+    if(!receivingLocation){await conn.rollback();return res.status(400).json({error:'Choose an active receiving location.'});}
     const supplierName=supplier.trim(),supplierKey=normalizedName(supplierName);
     if(!supplierKey){await conn.rollback();return res.status(400).json({error:'Enter a supplier name with letters or numbers.'});}
     await conn.query('INSERT IGNORE INTO inventory_suppliers (name,normalized_name,created_by) VALUES (?,?,?)',[supplierName,supplierKey,req.user.id]);
     const [[supplierRow]]=await conn.query('SELECT id FROM inventory_suppliers WHERE normalized_name=? FOR UPDATE',[supplierKey]);
     const total=lines.reduce((sum,line)=>sum+Number(line.total),0);
-    const [header]=await conn.query(`INSERT INTO inventory_receipts (supplier_id,supplier_name,receipt_number,receipt_title,folder_name,purchase_date,payment_method,notes,currency,total,status,created_by)
-      VALUES (?,?,?,?, 'Daily Entry',?,?,?,'KES',?,'draft',?)`,[supplierRow.id,supplierName,reference.trim()||null,(supplierName+' · '+(reference.trim()||date)).slice(0,120),date,payment_method||null,notes||null,total,req.user.id]);
+    const [header]=await conn.query(`INSERT INTO inventory_receipts (supplier_id,supplier_name,receipt_number,receipt_title,folder_name,purchase_date,payment_method,notes,currency,total,status,location_id,created_by)
+      VALUES (?,?,?,?, 'Daily Entry',?,?,?,'KES',?,'draft',?,?)`,[supplierRow.id,supplierName,reference.trim()||null,(supplierName+' · '+(reference.trim()||date)).slice(0,120),date,payment_method||null,notes||null,total,receivingLocationId,req.user.id]);
     for(const line of lines){
       let source=line.source_table||null,itemId=Number(line.item_id)||null,item=null;
       if(source&&itemId){const [[found]]=await conn.query(`SELECT id,name,unit,base_unit,default_purchase_unit,conversion_factor FROM \`${source}\` WHERE id=? AND is_active=1 AND COALESCE(is_folder,0)=0`,[itemId]);item=found||null;if(!item){source=null;itemId=null;}}
@@ -260,13 +273,27 @@ router.put('/receipts/:id',async(req,res)=>{
   finally{conn.release();}
 });
 
+router.delete('/receipts/:id',async(req,res)=>{
+  const conn=await pool.getConnection();
+  try{
+    await conn.beginTransaction();
+    const [[receipt]]=await conn.query('SELECT id,supplier_name,receipt_number,status,total FROM inventory_receipts WHERE id=? FOR UPDATE',[req.params.id]);
+    if(!receipt){await conn.rollback();return res.status(404).json({error:'Receipt not found.'});}
+    if(receipt.status!=='draft'){await conn.rollback();return res.status(409).json({error:'Only an unposted draft can be discarded. Posted purchases remain in the stock and purchase history.'});}
+    await conn.query("UPDATE inventory_receipts SET status='cancelled' WHERE id=?",[receipt.id]);
+    await writeAudit(conn,req,'RECEIPT_DRAFT_DISCARDED',{receipt_id:receipt.id,field_changed:'status',old_value:'draft',new_value:'cancelled',receipt:{supplier:receipt.supplier_name,reference:receipt.receipt_number,total:Number(receipt.total||0)}});
+    await conn.commit();res.json({success:true});
+  }catch(err){await conn.rollback();console.error('[Discard receipt draft]',err.code,err.message);res.status(503).json({error:'Draft could not be discarded.'});}
+  finally{conn.release();}
+});
+
 router.put('/receipt-lines/:id',async(req,res)=>{
   const {quantity,unit,total}=req.body||{};
   if(!safePositive(quantity)||typeof unit!=='string'||!unit.trim()||unit.length>50||!safePositive(total))return res.status(400).json({error:'Enter a positive amount, unit and line total.'});
   const conn=await pool.getConnection();
   try{
     await conn.beginTransaction();
-    const [[line]]=await conn.query('SELECT l.*,r.id parent_receipt_id,r.supplier_id FROM inventory_receipt_lines l JOIN inventory_receipts r ON r.id=l.receipt_id WHERE l.id=? FOR UPDATE',[req.params.id]);
+    const [[line]]=await conn.query('SELECT l.*,r.id parent_receipt_id,r.supplier_id,r.location_id FROM inventory_receipt_lines l JOIN inventory_receipts r ON r.id=l.receipt_id WHERE l.id=? FOR UPDATE',[req.params.id]);
     if(!line){await conn.rollback();return res.status(404).json({error:'Receipt line not found.'});}
     if(line.is_posted&&req.user.role!=='admin'){await conn.rollback();return res.status(403).json({error:'An administrator must edit a receipt line that has already been posted to stock.'});}
     const old={quantity:Number(line.extracted_quantity),unit:line.extracted_unit,total:Number(line.line_total)};
@@ -281,8 +308,8 @@ router.put('/receipt-lines/:id',async(req,res)=>{
     const baseQty=line.matched_item_id?convertPurchaseToStock(quantity,factor):null;
     const unitPrice=line.matched_item_id?unitCostPerBaseUnit(total,baseQty):Number(total)/Number(quantity);
     let keepsStock=false;
-    if(line.is_posted&&line.matched_item_id){const [[item]]=await conn.query(`SELECT item_type FROM \`${line.source_table}\` WHERE id=? FOR UPDATE`,[line.matched_item_id]);keepsStock=item?.item_type!=='purchase_only';if(keepsStock)await adjustStock(conn,req,line.source_table,line.matched_item_id,Number(line.converted_stock_quantity||line.accepted_quantity||0),-1,`Receipt ${line.receipt_id} line edit`);}
-    if(line.is_posted&&line.matched_item_id&&keepsStock)await adjustStock(conn,req,line.source_table,line.matched_item_id,baseQty,1,`Receipt ${line.receipt_id} line edit`);
+    if(line.is_posted&&line.matched_item_id){const [[item]]=await conn.query(`SELECT item_type FROM \`${line.source_table}\` WHERE id=? FOR UPDATE`,[line.matched_item_id]);keepsStock=item?.item_type!=='purchase_only';if(keepsStock)await adjustStock(conn,req,line.source_table,line.matched_item_id,Number(line.converted_stock_quantity||line.accepted_quantity||0),-1,`Receipt ${line.receipt_id} line edit`,line.location_id);}
+    if(line.is_posted&&line.matched_item_id&&keepsStock)await adjustStock(conn,req,line.source_table,line.matched_item_id,baseQty,1,`Receipt ${line.receipt_id} line edit`,line.location_id);
     if(line.is_posted&&line.matched_item_id)await conn.query(`UPDATE \`${line.source_table}\` SET unit_price=? WHERE id=?`,[unitPrice,line.matched_item_id]);
     await conn.query('UPDATE inventory_receipt_lines SET extracted_quantity=?,extracted_unit=?,line_total=?,unit_price=?,accepted_quantity=?,conversion_factor=?,converted_stock_quantity=?,edited_count=edited_count+1,last_edited_by=?,last_edited_at=NOW() WHERE id=?',[Number(quantity),unit.trim(),Number(total),unitPrice,baseQty,factor,baseQty,req.user.id,line.id]);
     const [[sum]]=await conn.query('SELECT COALESCE(SUM(line_total),0) total FROM inventory_receipt_lines WHERE receipt_id=?',[line.receipt_id]);
@@ -299,13 +326,13 @@ router.patch('/receipt-lines/:id/match',async(req,res)=>{
   const conn=await pool.getConnection();
   try{
     await conn.beginTransaction();
-    const [[line]]=await conn.query('SELECT l.*,r.supplier_id FROM inventory_receipt_lines l JOIN inventory_receipts r ON r.id=l.receipt_id WHERE l.id=? FOR UPDATE',[req.params.id]);
+    const [[line]]=await conn.query('SELECT l.*,r.supplier_id,r.location_id FROM inventory_receipt_lines l JOIN inventory_receipts r ON r.id=l.receipt_id WHERE l.id=? FOR UPDATE',[req.params.id]);
     if(!line){await conn.rollback();return res.status(404).json({error:'Receipt line not found.'});}
     if(line.is_posted&&req.user.role!=='admin'){await conn.rollback();return res.status(403).json({error:'An administrator must change a receipt match that has already been posted to stock.'});}
     let item=null;
     if(!exclude&&!unlink){const [[found]]=await conn.query(`SELECT id,name,unit,base_unit,default_purchase_unit,conversion_factor,item_type FROM \`${source_table}\` WHERE id=? AND is_active=1 AND COALESCE(is_folder,0)=0`,[item_id]);item=found||null;if(!item){await conn.rollback();return res.status(404).json({error:'Selected inventory item not found.'});}}
     const old={source_table:line.source_table,item_id:line.matched_item_id,status:line.match_status,quantity:line.converted_stock_quantity};
-    if(line.is_posted&&line.source_table&&line.matched_item_id){const [[oldItem]]=await conn.query(`SELECT item_type FROM \`${line.source_table}\` WHERE id=? FOR UPDATE`,[line.matched_item_id]);if(oldItem?.item_type!=='purchase_only')await adjustStock(conn,req,line.source_table,line.matched_item_id,Number(line.converted_stock_quantity||line.accepted_quantity||0),-1,`Receipt ${line.receipt_id} match correction`);}
+    if(line.is_posted&&line.source_table&&line.matched_item_id){const [[oldItem]]=await conn.query(`SELECT item_type FROM \`${line.source_table}\` WHERE id=? FOR UPDATE`,[line.matched_item_id]);if(oldItem?.item_type!=='purchase_only')await adjustStock(conn,req,line.source_table,line.matched_item_id,Number(line.converted_stock_quantity||line.accepted_quantity||0),-1,`Receipt ${line.receipt_id} match correction`,line.location_id);}
     let nextStatus=exclude?'EXCLUDED':'UNLISTED',factor=1,baseQty=null,unitPrice=null;
     if(item){
       const unit=String(purchase_unit||line.extracted_unit||item.default_purchase_unit||item.unit).trim();
@@ -319,7 +346,7 @@ router.patch('/receipt-lines/:id/match',async(req,res)=>{
       }
       if(factor==null){await conn.rollback();return res.status(400).json({error:`Enter the correct base-unit conversion for “${unit}” before linking this receipt line.`});}
       baseQty=convertPurchaseToStock(line.extracted_quantity,factor);unitPrice=unitCostPerBaseUnit(line.line_total,baseQty);nextStatus='MATCHED';
-      if(line.is_posted&&item.item_type!=='purchase_only')await adjustStock(conn,req,source_table,item.id,baseQty,1,`Receipt ${line.receipt_id} match correction`);
+      if(line.is_posted&&item.item_type!=='purchase_only')await adjustStock(conn,req,source_table,item.id,baseQty,1,`Receipt ${line.receipt_id} match correction`,line.location_id);
       if(line.is_posted)await conn.query(`UPDATE \`${source_table}\` SET unit_price=? WHERE id=?`,[unitPrice,item.id]);
       if(remember_alias)await saveAlias(conn,{supplierId:line.supplier_id,rawName:line.raw_receipt_name||line.extracted_name,sourceTable,itemId:item.id,userId:req.user.id,purchaseUnit:unit,conversionFactor:factor});
     }
@@ -340,7 +367,7 @@ router.post('/unlisted/:lineId/register',requireAdmin,async(req,res)=>{
   const conn=await pool.getConnection();
   try{
     await conn.beginTransaction();
-    const [[line]]=await conn.query('SELECT l.*,r.supplier_id FROM inventory_receipt_lines l JOIN inventory_receipts r ON r.id=l.receipt_id WHERE l.id=? FOR UPDATE',[req.params.lineId]);
+    const [[line]]=await conn.query('SELECT l.*,r.supplier_id,r.location_id FROM inventory_receipt_lines l JOIN inventory_receipts r ON r.id=l.receipt_id WHERE l.id=? FOR UPDATE',[req.params.lineId]);
     if(!line){await conn.rollback();return res.status(404).json({error:'Unlisted receipt line not found.'});}
     if(line.match_status==='MATCHED'||line.is_posted){await conn.rollback();return res.status(409).json({error:'This receipt line is already matched or posted. Use Change match in Item Matching instead.'});}
     const factor=Number(conversion_factor),purchaseQty=Number(line.extracted_quantity),baseQty=convertPurchaseToStock(purchaseQty,factor),unitPriceBase=unitCostPerBaseUnit(line.line_total,baseQty);
@@ -359,7 +386,7 @@ router.post('/unlisted/:lineId/register',requireAdmin,async(req,res)=>{
     await conn.query(`UPDATE inventory_receipt_lines SET source_table=?,inventory_item_id=?,matched_item_id=?,matched_department=?,suggested_department=?,match_status='MATCHED',accepted_quantity=?,accepted_unit=?,conversion_factor=?,converted_stock_quantity=?,unit_price=? WHERE id=?`,[source,itemId,itemId,department,department,baseQty,unit,factor,baseQty,unitPriceBase,line.id]);
     if(remember_alias)await saveAlias(conn,{supplierId:line.supplier_id,rawName:line.raw_receipt_name||line.extracted_name,sourceTable:source,itemId,userId:req.user.id,purchaseUnit,conversionFactor:factor});
     const updatedLine={...line,source_table:source,matched_item_id:itemId,match_status:'MATCHED',extracted_quantity:purchaseQty,line_total:line.line_total,conversion_factor:factor,converted_stock_quantity:baseQty};
-    await postReceiptLine(conn,req,updatedLine);
+    await postReceiptLine(conn,req,{...updatedLine,location_id:line.location_id},line.location_id);
     const [[remaining]]=await conn.query("SELECT COUNT(*) count FROM inventory_receipt_lines WHERE receipt_id=? AND match_status NOT IN ('MATCHED','EXCLUDED') OR receipt_id=? AND is_posted=0 AND match_status='MATCHED'",[line.receipt_id,line.receipt_id]);
     if(Number(remaining.count)===0)await conn.query("UPDATE inventory_receipts SET status='posted',posted_by=?,posted_at=NOW() WHERE id=?",[req.user.id,line.receipt_id]);
     await writeAudit(conn,req,'UNLISTED_ITEM_REGISTERED',{receipt_id:line.receipt_id,line_id:line.id,field_changed:'new_inventory_item',old_value:{status:'UNLISTED',raw_name:line.raw_receipt_name},new_value:{source_table:source,item_id:itemId,name:name.trim(),base_unit:unit,purchase_unit:purchaseUnit,conversion_factor:factor,stock_quantity:baseQty}});
@@ -372,7 +399,7 @@ router.post('/receipts/:id/post',requireAdmin,async(req,res)=>{
   const conn=await pool.getConnection();
   try{
     await conn.beginTransaction();
-    const [[receipt]]=await conn.query('SELECT id,status,purchase_date FROM inventory_receipts WHERE id=? FOR UPDATE',[req.params.id]);
+    const [[receipt]]=await conn.query('SELECT id,status,purchase_date,location_id FROM inventory_receipts WHERE id=? FOR UPDATE',[req.params.id]);
     if(!receipt){await conn.rollback();return res.status(404).json({error:'Receipt not found.'});}
     if(receipt.status==='posted'){await conn.rollback();return res.json({success:true,already_posted:true});}
     const [lines]=await conn.query('SELECT * FROM inventory_receipt_lines WHERE receipt_id=? ORDER BY id FOR UPDATE',[receipt.id]);
@@ -388,7 +415,7 @@ router.post('/receipts/:id/post',requireAdmin,async(req,res)=>{
       if(average>0&&price>average*1.1)spikes.push({name:line.extracted_name,previous:average,price,variance_pct:variance});
     }
     if(spikes.length&&!req.body?.confirm_spikes){await conn.rollback();return res.status(409).json({error:'Some unit prices are more than 10% above the recent average. Review and confirm before posting.',spikes});}
-    for(const line of lines)await postReceiptLine(conn,req,line);
+    for(const line of lines)await postReceiptLine(conn,req,line,receipt.location_id||await getCentralLocationId(conn));
     await conn.query("UPDATE inventory_receipts SET status='posted',posted_by=?,posted_at=NOW() WHERE id=?",[req.user.id,receipt.id]);
     await writeAudit(conn,req,'RECEIPT_POSTED',{receipt_id:receipt.id,field_changed:'status',old_value:'draft',new_value:'posted'});
     await conn.commit();res.json({success:true,receipt_id:receipt.id,posted_lines:lines.filter(line=>line.match_status==='MATCHED').length});

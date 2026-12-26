@@ -10,6 +10,8 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  const locationId = localStorage.getItem('swiss_side_location_id');
+  if (locationId) config.headers['X-Location-Id'] = locationId;
   return config;
 }, (error) => {
   return Promise.reject(error);

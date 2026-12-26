@@ -68,7 +68,7 @@ app.use(cors({
   origin: allowedOrigin ? allowedOrigin.split(',') : ['http://localhost:5173', 'http://localhost:3000'],
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Location-Id']
 }));
 
 // Limit request body size
@@ -97,6 +97,8 @@ const roomTemplatesRoutes = require('./src/routes/roomTemplates');
 const roomsRoutes = require('./src/routes/rooms');
 const transactionsRoutes = require('./src/routes/transactions');
 const usageTrackingRoutes = require('./src/routes/usageTracking');
+const locationsRoutes = require('./src/routes/locations');
+const transfersRoutes = require('./src/routes/transfers');
 
 const kitchenPlanningRoutes = require('./src/routes/kitchenPlanning');
 
@@ -121,6 +123,8 @@ app.use('/api/room-templates', roomTemplatesRoutes);
 app.use('/api/rooms', roomsRoutes);
 app.use('/api/transactions', transactionsRoutes);
 app.use('/api/usage-tracking', usageTrackingRoutes);
+app.use('/api/locations', locationsRoutes);
+app.use('/api/transfers', transfersRoutes);
 
 app.use('/api/kitchen-planning', kitchenPlanningRoutes);
 app.use('/api/daily-entry', require('./src/routes/dailyEntry'));

@@ -4,6 +4,7 @@ import { CalendarDays, CircleAlert, FilePlus2, PackageCheck, RefreshCw } from 'l
 import api, { getApiErrorMessage } from '../lib/api';
 import KitchenPlanning from './KitchenPlanning';
 import SmartItemCombobox from '../components/SmartItemCombobox';
+import DeleteConfirmModal from '../components/DeleteConfirmModal';
 
 const departments=['Kitchen','Shop','Laundry','Spa','Gym','Supplies','General Supplies'];
 const today=()=>new Date().toISOString().slice(0,10);
@@ -24,11 +25,14 @@ export default function DailyEntry() {
   const [busy,setBusy]=useState(false);
   const [selectedYear,setSelectedYear]=useState('');
   const [selectedMonth,setSelectedMonth]=useState('');
+  const [locations,setLocations]=useState([]);
+  const [receivingLocation,setReceivingLocation]=useState('');
   const [header,setHeader]=useState({supplier:'',reference:'',date:today(),payment_method:'',notes:''});
   const [lines,setLines]=useState([lineBlank()]);
   const [editingHeader,setEditingHeader]=useState(null);
   const [headerDraft,setHeaderDraft]=useState(null);
   const [lineEdits,setLineEdits]=useState({});
+  const [discardTarget,setDiscardTarget]=useState(null);
   const [priceWarnings,setPriceWarnings]=useState({});
   const admin=localStorage.getItem('swiss_side_role')==='admin';
 
@@ -38,7 +42,7 @@ export default function DailyEntry() {
     catch(err){setError(getApiErrorMessage(err,'Receipts could not load.'));}
     finally{setBusy(false);}
   },[]);
-  useEffect(()=>{reload();api.get('/kitchen-planning/inventory').then(result=>setItems(result.items||[])).catch(()=>{});},[reload]);
+  useEffect(()=>{reload();api.get('/kitchen-planning/inventory').then(result=>setItems(result.items||[])).catch(()=>{});api.get('/locations').then(result=>{const rows=result.locations||[];setLocations(rows);setReceivingLocation(current=>current||String(rows.find(row=>row.name==='Central Store')?.id||rows[0]?.id||''));}).catch(()=>{});},[reload]);
 
   const years=useMemo(()=>[...new Set(receipts.map(row=>String(row.purchase_date||'').slice(0,4)).filter(Boolean))].sort().reverse(),[receipts]);
   const visible=receipts.filter(receipt=>(!selectedYear||String(receipt.purchase_date).slice(0,4)===selectedYear)&&(!selectedMonth||String(receipt.purchase_date).slice(0,7)===selectedMonth));
@@ -54,7 +58,7 @@ export default function DailyEntry() {
     }
     setBusy(true);
     try{
-      const result=await api.post('/daily-entry/receipts/drafts',{...header,lines:lines.map(line=>({raw_name:line.raw_name.trim(),department:line.department,quantity:Number(line.quantity),unit:line.unit||'unit',total:Number(line.total),source_table:line.item?.source_table||null,item_id:line.item?.id||null}))});
+      const result=await api.post('/daily-entry/receipts/drafts',{...header,location_id:Number(receivingLocation),lines:lines.map(line=>({raw_name:line.raw_name.trim(),department:line.department,quantity:Number(line.quantity),unit:line.unit||'unit',total:Number(line.total),source_table:line.item?.source_table||null,item_id:line.item?.id||null}))});
       setHeader(current=>({...current,reference:'',payment_method:'',notes:''}));setLines([lineBlank()]);await reload();setParams({tab:'receipts'});setError(`Receipt ${result.id} saved. Match any unlisted items, then post it to stock.`);
     }catch(err){setError(getApiErrorMessage(err,'Receipt could not be saved.'));}
     finally{setBusy(false);}
@@ -80,11 +84,17 @@ export default function DailyEntry() {
     catch(err){setError(getApiErrorMessage(err,'Receipt line could not be saved.'));}
     finally{setBusy(false);}
   }
+  async function discardDraft(){
+    if(!discardTarget)return;setBusy(true);setError('');
+    try{await api.delete(`/daily-entry/receipts/${discardTarget.id}`);setDiscardTarget(null);await reload();setError('Draft discarded. It did not change stock.');}
+    catch(err){setError(getApiErrorMessage(err,'Draft could not be discarded.'));}
+    finally{setBusy(false);}
+  }
   function renderReceiptCard(receipt){
     return <article key={receipt.id} className="rounded-2xl border border-[#E7D9D1] p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h3 className="text-lg font-black">{receipt.supplier_name||'Supplier'}{receipt.receipt_number?` · ${receipt.receipt_number}`:''}</h3><p className="text-xs text-slate-500">{receipt.payment_method||'Payment not recorded'} · {receipt.lines.length} line{receipt.lines.length===1?'':'s'} · {money(receipt.total)}</p>{receipt.edited_count>0&&<details className="mt-1 text-xs"><summary className="cursor-pointer font-bold text-[#A0604E]">Edited ({receipt.edited_count}x)</summary><p>Last changed {receipt.last_edited_at?new Date(receipt.last_edited_at).toLocaleString():'recently'} by user #{receipt.last_edited_by||'unknown'}. <Link className="font-bold underline" to="/admin/logs">Open Audit Logs</Link></p></details>}{receipt.notes&&<p className="mt-1 text-sm text-slate-600">{receipt.notes}</p>}</div>
-        <div className="flex flex-wrap items-center gap-2"><span className={`rounded-full px-3 py-1 text-xs font-bold ${receipt.status==='posted'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-900'}`}>{receipt.status==='posted'?'Posted to stock':'Draft · not posted'}</span><button type="button" className="btn-secondary" onClick={()=>{setEditingHeader(receipt.id);setHeaderDraft({supplier:receipt.supplier_name||'',reference:receipt.receipt_number||'',date:String(receipt.purchase_date).slice(0,10),payment_method:receipt.payment_method||'',notes:receipt.notes||''});}}>Edit receipt</button>{receipt.status!=='posted'&&admin&&<button disabled={busy||receipt.lines.some(line=>line.match_status==='UNLISTED'||line.match_status==='PENDING_MATCH')} onClick={()=>postReceipt(receipt,!!priceWarnings[receipt.id])} className="btn-primary inline-flex items-center gap-2"><PackageCheck size={16}/>{priceWarnings[receipt.id]?'Confirm price changes and post':'Post to stock'}</button>}</div>
+        <div className="flex flex-wrap items-center gap-2"><span className={`rounded-full px-3 py-1 text-xs font-bold ${receipt.status==='posted'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-900'}`}>{receipt.status==='posted'?'Posted to stock':'Draft · not posted'}</span><button type="button" className="btn-secondary" onClick={()=>{setEditingHeader(receipt.id);setHeaderDraft({supplier:receipt.supplier_name||'',reference:receipt.receipt_number||'',date:String(receipt.purchase_date).slice(0,10),payment_method:receipt.payment_method||'',notes:receipt.notes||''});}}>Edit receipt</button>{receipt.status==='draft'&&<button type="button" className="btn-secondary text-red-700" onClick={()=>setDiscardTarget(receipt)}>Discard draft</button>}{receipt.status!=='posted'&&admin&&<button disabled={busy||receipt.lines.some(line=>line.match_status==='UNLISTED'||line.match_status==='PENDING_MATCH')} onClick={()=>postReceipt(receipt,!!priceWarnings[receipt.id])} className="btn-primary inline-flex items-center gap-2"><PackageCheck size={16}/>{priceWarnings[receipt.id]?'Confirm price changes and post':'Post to stock'}</button>}</div>
       </div>
       {priceWarnings[receipt.id]?.length>0&&<div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm"><strong>Review price changes before posting</strong>{priceWarnings[receipt.id].map(warning=><p key={warning.name}>{warning.name}: recent average {money(warning.previous)} per base unit, receipt price {money(warning.price)} ({warning.variance_pct}% higher).</p>)}</div>}
       {editingHeader===receipt.id&&headerDraft&&<div className="mt-3 grid gap-2 rounded-xl bg-[#FFF8F4] p-3 sm:grid-cols-2"><label className="text-xs font-bold">Supplier<input className={field} value={headerDraft.supplier} onChange={event=>setHeaderDraft(current=>({...current,supplier:event.target.value}))}/></label><label className="text-xs font-bold">Receipt number<input className={field} value={headerDraft.reference} onChange={event=>setHeaderDraft(current=>({...current,reference:event.target.value}))}/></label><label className="text-xs font-bold">Date<input type="date" className={field} value={headerDraft.date} onChange={event=>setHeaderDraft(current=>({...current,date:event.target.value}))}/></label><label className="text-xs font-bold">Payment method<input className={field} value={headerDraft.payment_method} onChange={event=>setHeaderDraft(current=>({...current,payment_method:event.target.value}))}/></label><label className="text-xs font-bold sm:col-span-2">Notes<input className={field} value={headerDraft.notes} onChange={event=>setHeaderDraft(current=>({...current,notes:event.target.value}))}/></label><div className="flex gap-2 sm:col-span-2"><button className="btn-primary" disabled={busy} onClick={()=>saveHeader(receipt)}>Save receipt details</button><button type="button" className="btn-secondary" onClick={()=>setEditingHeader(null)}>Cancel</button></div></div>}
@@ -106,6 +116,7 @@ export default function DailyEntry() {
         <label className="space-y-1 text-sm font-bold"><span>Supplier</span><input required maxLength={180} className={field} value={header.supplier} onChange={event=>setHeader(current=>({...current,supplier:event.target.value}))} placeholder="Supplier name"/></label>
         <label className="space-y-1 text-sm font-bold"><span>Receipt number (optional)</span><input maxLength={120} className={field} value={header.reference} onChange={event=>setHeader(current=>({...current,reference:event.target.value}))}/></label>
         <label className="space-y-1 text-sm font-bold"><span>Purchase date</span><input required type="date" className={field} value={header.date} onChange={event=>setHeader(current=>({...current,date:event.target.value}))}/></label>
+        <label className="space-y-1 text-sm font-bold"><span>Receiving location</span><select required className={field} value={receivingLocation} onChange={event=>setReceivingLocation(event.target.value)}><option value="">Choose receiving location</option>{locations.map(location=><option key={location.id} value={location.id}>{location.name}</option>)}</select></label>
         <label className="space-y-1 text-sm font-bold"><span>Payment method (optional)</span><select className={field} value={header.payment_method} onChange={event=>setHeader(current=>({...current,payment_method:event.target.value}))}><option value="">Choose payment method</option>{['M-Pesa','Cash','Credit','Bank'].map(option=><option key={option}>{option}</option>)}</select></label>
         <label className="space-y-1 text-sm font-bold md:col-span-2"><span>Notes (optional)</span><input maxLength={2000} className={field} value={header.notes} onChange={event=>setHeader(current=>({...current,notes:event.target.value}))} placeholder="Short note for the record"/></label>
       </div>
@@ -135,5 +146,6 @@ export default function DailyEntry() {
       ))}
       <Link to="/item-matching" className="inline-flex items-center gap-2 rounded-xl border border-[#E7D9D1] bg-white px-4 py-3 text-sm font-bold text-[#704538]">{pendingCount>0&&<CircleAlert size={16}/>}Item matching{pendingCount>0?` · ${pendingCount} unlisted`:''}</Link>
     </section>}
+    <DeleteConfirmModal isOpen={!!discardTarget} title={discardTarget?'Discard receipt draft from “'+(discardTarget.supplier_name||'Supplier')+'”?':'Discard receipt draft'} loading={busy} onClose={()=>{if(!busy)setDiscardTarget(null);}} onConfirm={discardDraft}/>
   </main>;
 }

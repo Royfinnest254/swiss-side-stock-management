@@ -1,6 +1,11 @@
 const router = require('express').Router();
 const pool = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { requestedLocationId, getMainLocationId } = require('../utils/locations');
+
+async function auditAccommodation(req,action,entity,oldValue,newValue){
+  await pool.query('INSERT INTO audit_logs (user_id,action,module,details) VALUES (?,?,?,?)',[req.user.id,action,'Accommodation',JSON.stringify({entity,old_value:oldValue,new_value:newValue,timestamp:new Date().toISOString()})]);
+}
 
 router.use(requireAuth);
 
@@ -43,10 +48,13 @@ router.post('/properties', requireAdmin, async (req, res) => {
 router.put('/properties/:id', requireAdmin, async (req, res) => {
   const { name, property_code } = req.body;
   try {
+    const [[before]]=await pool.query('SELECT id,name,property_code FROM accommodation_properties WHERE id=? AND is_active=1',[req.params.id]);
+    if(!before)return res.status(404).json({error:'Property not found.'});
     await pool.query(
       'UPDATE accommodation_properties SET name = ?, property_code = ? WHERE id = ?',
       [name, property_code || null, req.params.id]
     );
+    await auditAccommodation(req,'ACCOMMODATION_PROPERTY_EDITED',{id:Number(req.params.id),name},before,{name,property_code:property_code||null});
     res.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -56,11 +64,14 @@ router.put('/properties/:id', requireAdmin, async (req, res) => {
 
 router.delete('/properties/:id', requireAdmin, async (req, res) => {
   try {
+    const [[before]]=await pool.query('SELECT id,name,property_code FROM accommodation_properties WHERE id=? AND is_active=1',[req.params.id]);
+    if(!before)return res.status(404).json({error:'Property not found.'});
     // FIX #21: Soft Delete for properties
     const [houses] = await pool.query('SELECT id FROM accommodation_houses WHERE property_id = ? AND is_active = 1 LIMIT 1', [req.params.id]);
     if (houses.length > 0) return res.status(400).json({ error: 'Cannot delete property with active houses.' });
     
     await pool.query('UPDATE accommodation_properties SET is_active = 0, deleted_by = ?, deleted_at = NOW() WHERE id = ?', [req.user.id, req.params.id]);
+    await auditAccommodation(req,'ACCOMMODATION_PROPERTY_DELETED',{id:Number(req.params.id),name:before.name},before,{is_active:0});
     res.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -126,10 +137,13 @@ router.post('/houses', requireAdmin, async (req, res) => {
 router.put('/houses/:id', requireAdmin, async (req, res) => {
   const { house_name, house_number, notes } = req.body;
   try {
+    const [[before]]=await pool.query('SELECT id,name,number,notes FROM accommodation_houses WHERE id=? AND is_active=1',[req.params.id]);
+    if(!before)return res.status(404).json({error:'House not found.'});
     await pool.query(
       'UPDATE accommodation_houses SET name = ?, number = ?, notes = ? WHERE id = ?',
       [house_name, house_number || null, notes || null, req.params.id]
     );
+    await auditAccommodation(req,'ACCOMMODATION_HOUSE_EDITED',{id:Number(req.params.id),name:house_name},before,{name:house_name,number:house_number||null,notes:notes||null});
     res.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -139,8 +153,11 @@ router.put('/houses/:id', requireAdmin, async (req, res) => {
 
 router.delete('/houses/:id', requireAdmin, async (req, res) => {
   try {
+    const [[before]]=await pool.query('SELECT id,name,number,notes FROM accommodation_houses WHERE id=? AND is_active=1',[req.params.id]);
+    if(!before)return res.status(404).json({error:'House not found.'});
     // FIX #21: Soft Delete for houses
     await pool.query('UPDATE accommodation_houses SET is_active = 0, deleted_by = ?, deleted_at = NOW() WHERE id = ?', [req.user.id, req.params.id]);
+    await auditAccommodation(req,'ACCOMMODATION_HOUSE_DELETED',{id:Number(req.params.id),name:before.name},before,{is_active:0});
     res.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -151,10 +168,12 @@ router.delete('/houses/:id', requireAdmin, async (req, res) => {
 // HOUSE ITEMS
 router.get('/houses/:id/items', async (req, res) => {
   try {
-    const [rows] = await pool.query(
-      'SELECT * FROM accommodation_house_items WHERE house_id = ? AND is_active = 1 ORDER BY name',
-      [req.params.id]
-    );
+    const locationId=requestedLocationId(req);
+    const params=[req.params.id];
+    let sql='SELECT * FROM accommodation_house_items WHERE house_id = ? AND is_active = 1';
+    if(locationId!=='all'){sql+=' AND location_id = ?';params.push(locationId);}
+    sql+=' ORDER BY name';
+    const [rows] = await pool.query(sql,params);
     res.json(rows);
   } catch (err) {
     console.error(err);
@@ -166,9 +185,13 @@ router.post('/houses/:id/items', async (req, res) => {
   const { name, quantity, condition_status, notes } = req.body;
   if (!name) return res.status(400).json({ error: 'Item name required.' });
   try {
+    const requested=requestedLocationId(req);
+    const locationId=requested==='all'?await getMainLocationId(pool):requested;
+    const [[location]]=await pool.query("SELECT id FROM locations WHERE id=? AND type='building' AND is_active=1",[locationId]);
+    if(!location)return res.status(400).json({error:'Choose an active building for this asset.'});
     await pool.query(
-      'INSERT INTO accommodation_house_items (house_id, name, quantity, condition_status, notes) VALUES (?, ?, ?, ?, ?)',
-      [req.params.id, name, quantity || 1, condition_status || 'good', notes || null]
+      'INSERT INTO accommodation_house_items (house_id, name, quantity, condition_status, notes, location_id) VALUES (?, ?, ?, ?, ?, ?)',
+      [req.params.id, name, quantity || 1, condition_status || 'good', notes || null, locationId]
     );
     await pool.query(
       'INSERT INTO accommodation_transactions (house_id, action, description, transaction_date, action_by) VALUES (?, ?, ?, CURDATE(), ?)',
@@ -184,10 +207,13 @@ router.post('/houses/:id/items', async (req, res) => {
 router.put('/houses/:houseId/items/:itemId', async (req, res) => {
   const { name, quantity, condition_status, notes } = req.body;
   try {
+    const [[before]]=await pool.query('SELECT id,house_id,name,quantity,condition_status,notes,location_id FROM accommodation_house_items WHERE id=? AND house_id=? AND is_active=1',[req.params.itemId,req.params.houseId]);
+    if(!before)return res.status(404).json({error:'House item not found.'});
     await pool.query(
       'UPDATE accommodation_house_items SET name = ?, quantity = ?, condition_status = ?, notes = ?, last_checked_at = NOW() WHERE id = ? AND house_id = ?',
       [name, quantity || 1, condition_status || 'good', notes || null, req.params.itemId, req.params.houseId]
     );
+    await auditAccommodation(req,'ACCOMMODATION_ITEM_EDITED',{id:Number(req.params.itemId),name},before,{...before,name,quantity:quantity||1,condition_status:condition_status||'good',notes:notes||null});
     res.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -197,10 +223,13 @@ router.put('/houses/:houseId/items/:itemId', async (req, res) => {
 
 router.delete('/items/:id', requireAdmin, async (req, res) => {
   try {
+    const [[before]]=await pool.query('SELECT id,house_id,name,quantity,condition_status,notes,location_id FROM accommodation_house_items WHERE id=? AND is_active=1',[req.params.id]);
+    if(!before)return res.status(404).json({error:'House item not found.'});
     await pool.query(
       'UPDATE accommodation_house_items SET is_active = 0, deleted_by = ?, deleted_at = NOW() WHERE id = ?',
       [req.user.id, req.params.id]
     );
+    await auditAccommodation(req,'ACCOMMODATION_ITEM_DELETED',{id:Number(req.params.id),name:before.name},before,{is_active:0});
     res.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -335,6 +364,8 @@ router.post('/rooms', async (req, res) => {
 router.put('/rooms/:id', async (req, res) => {
   const { room_number, room_type, capacity, status, notes } = req.body;
   try {
+    const [[before]]=await pool.query('SELECT id,room_number,room_type,capacity,status,notes FROM accommodation_houses WHERE id=? AND is_active=1',[req.params.id]);
+    if(!before)return res.status(404).json({error:'Room not found.'});
     await pool.query(`
       UPDATE accommodation_houses SET 
         name = ?, 
@@ -355,6 +386,7 @@ router.put('/rooms/:id', async (req, res) => {
       notes || null,
       req.params.id
     ]);
+    await auditAccommodation(req,'ROOM_EDITED',{id:Number(req.params.id),room_number},before,{room_number,room_type,capacity,status,notes:notes||null});
     res.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -365,6 +397,8 @@ router.put('/rooms/:id', async (req, res) => {
 router.post('/rooms/:id/assign', async (req, res) => {
   const { guest_name, check_in_date } = req.body;
   try {
+    const [[before]]=await pool.query('SELECT id,guest_name,check_in_date,status FROM accommodation_houses WHERE id=? AND is_active=1',[req.params.id]);
+    if(!before)return res.status(404).json({error:'Room not found.'});
     await pool.query(`
       UPDATE accommodation_houses SET
         guest_name = ?,
@@ -372,6 +406,7 @@ router.post('/rooms/:id/assign', async (req, res) => {
         status = 'occupied'
       WHERE id = ?
     `, [guest_name, check_in_date, req.params.id]);
+    await auditAccommodation(req,'ROOM_GUEST_ASSIGNED',{id:Number(req.params.id),guest_name},before,{guest_name,check_in_date,status:'occupied'});
 
     const [rows] = await pool.query(`
       SELECT h.id, h.property_id, h.name as house_name, p.name as property_name,
@@ -394,6 +429,8 @@ router.post('/rooms/:id/assign', async (req, res) => {
 
 router.post('/rooms/:id/checkout', async (req, res) => {
   try {
+    const [[before]]=await pool.query('SELECT id,guest_name,check_in_date,status FROM accommodation_houses WHERE id=? AND is_active=1',[req.params.id]);
+    if(!before)return res.status(404).json({error:'Room not found.'});
     await pool.query(`
       UPDATE accommodation_houses SET
         guest_name = NULL,
@@ -401,6 +438,7 @@ router.post('/rooms/:id/checkout', async (req, res) => {
         status = 'cleaning'
       WHERE id = ?
     `, [req.params.id]);
+    await auditAccommodation(req,'ROOM_GUEST_CHECKED_OUT',{id:Number(req.params.id)},before,{guest_name:null,check_in_date:null,status:'cleaning'});
 
     const [rows] = await pool.query(`
       SELECT h.id, h.property_id, h.name as house_name, p.name as property_name,
@@ -426,12 +464,15 @@ router.put('/rooms/:id/resident', async (req, res) => {
   const { guest_name, check_in_date } = req.body;
   if (!guest_name) return res.status(400).json({ error: 'Guest name is required.' });
   try {
+    const [[before]]=await pool.query('SELECT id,guest_name,check_in_date,status FROM accommodation_houses WHERE id=? AND is_active=1',[req.params.id]);
+    if(!before)return res.status(404).json({error:'Room not found.'});
     await pool.query(`
       UPDATE accommodation_houses SET
         guest_name = ?,
         check_in_date = ?
       WHERE id = ?
     `, [guest_name, check_in_date || null, req.params.id]);
+    await auditAccommodation(req,'ROOM_RESIDENT_EDITED',{id:Number(req.params.id),guest_name},before,{guest_name,check_in_date:check_in_date||null});
 
     const [rows] = await pool.query(`
       SELECT h.id, h.property_id, h.name as house_name, p.name as property_name,
@@ -455,7 +496,10 @@ router.put('/rooms/:id/resident', async (req, res) => {
 // DELETE /rooms/:id — Delete/decommission room (Admin only)
 router.delete('/rooms/:id', async (req, res) => {
   try {
+    const [[before]]=await pool.query('SELECT id,name,room_number,status FROM accommodation_houses WHERE id=? AND is_active=1',[req.params.id]);
+    if(!before)return res.status(404).json({error:'Room not found.'});
     await pool.query('UPDATE accommodation_houses SET is_active = 0, deleted_by = ?, deleted_at = NOW() WHERE id = ?', [req.user.id, req.params.id]);
+    await auditAccommodation(req,'ROOM_DELETED',{id:Number(req.params.id),name:before.name},before,{is_active:0});
     res.json({ success: true });
   } catch (err) {
     console.error(err);

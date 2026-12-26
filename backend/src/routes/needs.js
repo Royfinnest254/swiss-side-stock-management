@@ -2,6 +2,8 @@ const router = require('express').Router();
 const pool = require('../db');
 const { requireAuth, requireStaff, requireAdmin } = require('../middleware/auth');
 const { sendStatusNotification } = require('../services/email');
+const { requestedLocationId } = require('../utils/locations');
+const { writeAudit } = require('../utils/locations');
 
 router.use(requireAuth);
 
@@ -75,10 +77,12 @@ router.post('/', async (req, res) => {
   }
 
   try {
+    const selectedLocation=requestedLocationId(req);
+    const locationId=selectedLocation==='all'?null:selectedLocation;
     await pool.query(
-      `INSERT INTO needs (request_type, item, department, quantity, unit, estimated_price, currency, notes, urgency, requestor, requestor_user_id, status, is_active, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'KSH', ?, ?, ?, ?, 'pending', 1, NOW())`,
-      [cleanType, cleanItem, cleanDept, quantity || null, String(unit||'pcs').trim().slice(0,50), estimated_price || null, cleanNotes || null, cleanUrgency, cleanRequestor, req.user.id]
+      `INSERT INTO needs (request_type, item, department, quantity, unit, estimated_price, currency, notes, urgency, requestor, requestor_user_id, status, is_active, location_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'KSH', ?, ?, ?, ?, 'pending', 1, ?, NOW())`,
+      [cleanType, cleanItem, cleanDept, quantity || null, String(unit||'pcs').trim().slice(0,50), estimated_price || null, cleanNotes || null, cleanUrgency, cleanRequestor, req.user.id, locationId]
     );
     res.status(201).json({ success: true });
   } catch (err) {
@@ -154,7 +158,7 @@ router.patch('/:id/status', async (req, res) => {
 router.patch('/:id/resolve', async (req, res) => {
   const { resolution_notes, technician_name, resolved_at } = req.body;
   try {
-    const [needs] = await pool.query('SELECT id FROM needs WHERE id = ? AND is_active = 1', [req.params.id]);
+    const [needs] = await pool.query('SELECT * FROM needs WHERE id = ? AND is_active = 1', [req.params.id]);
     if (!needs.length) {
       return res.status(404).json({ error: 'Maintenance ticket not found.' });
     }
@@ -169,6 +173,8 @@ router.patch('/:id/resolve', async (req, res) => {
        WHERE id = ?`,
       [req.user.id, resolved_at || new Date(), resolution_notes || null, technician_name || null, req.params.id]
     );
+    const [[after]]=await pool.query('SELECT * FROM needs WHERE id=?',[req.params.id]);
+    await writeAudit(pool,req.user.id,'NEED_RESOLVED','Needs',{entity:{id:Number(req.params.id),name:needs[0].item},old_value:needs[0],new_value:after});
 
     res.json({ success: true });
   } catch (err) {
@@ -181,7 +187,7 @@ router.patch('/:id/resolve', async (req, res) => {
 router.put('/:id', async (req, res) => {
   const { status, resolution_notes, technician_name, resolved_at } = req.body;
   try {
-    const [needs] = await pool.query('SELECT id FROM needs WHERE id = ? AND is_active = 1', [req.params.id]);
+    const [needs] = await pool.query('SELECT * FROM needs WHERE id = ? AND is_active = 1', [req.params.id]);
     if (!needs.length) {
       return res.status(404).json({ error: 'Request not found.' });
     }
@@ -207,6 +213,8 @@ router.put('/:id', async (req, res) => {
     params.push(req.params.id);
 
     await pool.query(sql, params);
+    const [[after]]=await pool.query('SELECT * FROM needs WHERE id=?',[req.params.id]);
+    await writeAudit(pool,req.user.id,'NEED_EDITED','Needs',{entity:{id:Number(req.params.id),name:after?.item},old_value:needs[0],new_value:after});
     res.json({ success: true });
   } catch (err) {
     console.error('[Needs PUT Error]', err.message);
@@ -216,7 +224,16 @@ router.put('/:id', async (req, res) => {
 
 // DELETE /api/needs/:id
 router.delete('/:id', requireAdmin, async (req, res) => {
-  return res.status(403).json({ error: 'Audit logs cannot be deleted once registered. Use status dismissal instead.' });
+  try {
+    const [[before]]=await pool.query('SELECT id,item,department,quantity,unit,status,is_active FROM needs WHERE id=? AND is_active=1',[req.params.id]);
+    if(!before)return res.status(404).json({error:'Request not found.'});
+    await pool.query('UPDATE needs SET is_active=0,deleted_by=?,deleted_at=NOW() WHERE id=? AND is_active=1',[req.user.id,req.params.id]);
+    await writeAudit(pool,req.user.id,'NEED_DELETED','Needs',{entity:{id:Number(req.params.id),name:before.item},old_value:before,new_value:{is_active:0}});
+    res.json({success:true});
+  } catch(err) {
+    console.error('[Needs delete]',err.message);
+    res.status(500).json({error:'Request could not be removed.'});
+  }
 });
 
 module.exports = router;

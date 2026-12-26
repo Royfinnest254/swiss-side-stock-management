@@ -3,13 +3,14 @@ const pool = require('../db');
 const { resolveStaffMemberName } = require('../utils/staffMember');
 const { normalizeInventoryQuantities, parsePositiveQuantity, normalizePurchaseUnits } = require('../utils/inventoryQuantity');
 const { requireAuth } = require('../middleware/auth');
+const { inventoryRows, applyStockDelta, requestedLocationId, recordCreatedBalance, setLocationBalance, softDeleteInventoryItem, getInventorySnapshot, auditInventoryEdit } = require('../utils/locations');
 
 router.use(requireAuth);
 
 // GET all inventory items
 router.get('/inventory', async (req, res) => {
   try {
-    const [rows] = await pool.query('SELECT * FROM gym_inventory WHERE is_active = 1 ORDER BY name');
+    const rows = await inventoryRows(pool, 'gym_inventory', req);
     res.json(rows);
   } catch (err) {
     console.error(err);
@@ -32,6 +33,7 @@ router.post('/inventory', async (req, res) => {
       'INSERT INTO gym_inventory (name, quantity, opened_quantity_remaining, unit, reorder_level, status, notes, is_folder, parent_id, classification, unit_price, kg_on_hand, base_unit, default_purchase_unit, conversion_factor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [name, stockQuantity, openedQuantity, unit || 'pcs', reorder_level || 0, status || 'ok', notes || null, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null, quantityPayload.kg_on_hand, purchaseUnits.base_unit, purchaseUnits.default_purchase_unit, purchaseUnits.conversion_factor]
     );
+    await recordCreatedBalance(pool, 'gym_inventory', result.insertId, requestedLocationId(req), stockQuantity, req.user.id);
     if (stockQuantity > 0) {
       await pool.query(
         'INSERT INTO gym_transactions (item_id, action, quantity, unit, transaction_date, action_by, staff_member_name) VALUES (?, "added", ?, ?, CURDATE(), ?, ?)',
@@ -55,10 +57,15 @@ router.put('/inventory/:id', async (req, res) => {
   const stockQuantity = quantityPayload.quantity;
   const openedQuantity = quantityPayload.opened_quantity_remaining;
   try {
+    const beforeItem = await getInventorySnapshot(pool, 'gym_inventory', req.params.id);
+    const balanceChange = await setLocationBalance(pool, { table:'gym_inventory', itemId:req.params.id, locationId:requestedLocationId(req), quantity:stockQuantity, userId:req.user.id });
+    if (balanceChange.error) return res.status(400).json({ error:balanceChange.error });
     await pool.query(
-      'UPDATE gym_inventory SET name = ?, quantity = ?, opened_quantity_remaining = ?, unit = ?, reorder_level = ?, status = ?, notes = ?, is_folder = ?, parent_id = ?, classification = ?, unit_price = ?, kg_on_hand = ?, base_unit = ?, default_purchase_unit = ?, conversion_factor = ? WHERE id = ?',
-      [name, stockQuantity, openedQuantity, unit || 'pcs', reorder_level || 0, status || 'ok', notes || null, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null, quantityPayload.kg_on_hand, purchaseUnits.base_unit, purchaseUnits.default_purchase_unit, purchaseUnits.conversion_factor, req.params.id]
+      'UPDATE gym_inventory SET name = ?, opened_quantity_remaining = ?, unit = ?, reorder_level = ?, status = ?, notes = ?, is_folder = ?, parent_id = ?, classification = ?, unit_price = ?, kg_on_hand = ?, base_unit = ?, default_purchase_unit = ?, conversion_factor = ? WHERE id = ?',
+      [name, openedQuantity, unit || 'pcs', reorder_level || 0, status || 'ok', notes || null, is_folder ? 1 : 0, parent_id || null, classification || null, unit_price != null ? unit_price : null, quantityPayload.kg_on_hand, purchaseUnits.base_unit, purchaseUnits.default_purchase_unit, purchaseUnits.conversion_factor, req.params.id]
     );
+    const afterItem = await getInventorySnapshot(pool, 'gym_inventory', req.params.id);
+    await auditInventoryEdit(pool, req, 'gym_inventory', req.params.id, beforeItem, afterItem);
     await pool.query(
       'INSERT INTO gym_transactions (item_id, action, quantity, unit, reason, transaction_date, action_by, staff_member_name) VALUES (?, "edited", ?, ?, "Stock balance updated", CURDATE(), ?, ?)',
       [req.params.id, stockQuantity, unit || 'pcs', req.user.id, resolveStaffMemberName(req)]
@@ -77,10 +84,8 @@ router.delete('/inventory/:id', async (req, res) => {
     if (children.length) {
       return res.status(409).json({ error: 'Folder contains items. Move or remove them before deleting it.' });
     }
-    await pool.query(
-      'UPDATE gym_inventory SET is_active = 0, deleted_by = ?, deleted_at = NOW() WHERE id = ?',
-      [req.user.id, req.params.id]
-    );
+    const deleted = await softDeleteInventoryItem(pool, req, 'gym_inventory', req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Item not found.' });
     res.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -114,12 +119,13 @@ router.post('/inventory/transaction', async (req, res) => {
       if (parseFloat(items[0].quantity) < qty) {
         return res.status(400).json({ error: `Insufficient stock. Available: ${items[0].quantity}` });
       }
-      await pool.query('UPDATE gym_inventory SET quantity = quantity - ?, opened_quantity_remaining = CASE WHEN opened_quantity_remaining IS NULL THEN NULL ELSE GREATEST(opened_quantity_remaining - ?, 0) END WHERE id = ? AND quantity >= ?', [qty, qty, item_id, qty]);
+      const balanceChange = await applyStockDelta(pool, { table: 'gym_inventory', itemId: item_id, locationId: requestedLocationId(req), delta: -qty, userId: req.user.id });
+      if (balanceChange.error) return res.status(400).json({ error: balanceChange.error });
+      await pool.query('UPDATE gym_inventory SET opened_quantity_remaining = CASE WHEN opened_quantity_remaining IS NULL THEN NULL ELSE GREATEST(opened_quantity_remaining - ?, 0) END WHERE id = ?', [qty, item_id]);
     } else {
-      await pool.query(
-        'UPDATE gym_inventory SET quantity = quantity + ?, unit_price = COALESCE(?, unit_price) WHERE id = ?',
-        [qty, unit_price_paid, item_id]
-      );
+      const balanceChange = await applyStockDelta(pool, { table: 'gym_inventory', itemId: item_id, locationId: requestedLocationId(req), delta: qty, userId: req.user.id });
+      if (balanceChange.error) return res.status(400).json({ error: balanceChange.error });
+      await pool.query('UPDATE gym_inventory SET unit_price=COALESCE(?,unit_price) WHERE id=?', [unit_price_paid, item_id]);
     }
 
     const [[stockItem]] = await pool.query('SELECT unit,item_type FROM gym_inventory WHERE id = ?', [item_id]);
