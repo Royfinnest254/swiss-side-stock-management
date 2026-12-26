@@ -9,6 +9,7 @@ import InformationalKgField from '../components/InformationalKgField';
 import StaffMemberInput, { getDefaultStaffMemberName } from '../components/StaffMemberInput';
 import StockHistoryModal from '../components/StockHistoryModal';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
+import InventoryLocationAction from '../components/InventoryLocationAction';
 import FolderBreadcrumb from '../components/FolderBreadcrumb';
 import InventoryDashboard from '../components/InventoryDashboard';
 import { useFolderNavigation } from '../hooks/useFolderNavigation';
@@ -528,6 +529,7 @@ export default function Laundry() {
                             {!item.is_folder && (
                               <button type="button" title="See History" onClick={() => setHistoryItem(item)} className="w-8 h-8 flex items-center justify-center bg-[#EEF2FF] text-[#4338CA] rounded-full hover:scale-110 transition-transform"><History size={16} /></button>
                             )}
+                            {!item.is_folder&&<InventoryLocationAction item={item} sourceTable="laundry_items" />}
                             <button title="Edit Item" onClick={() => {
                               setItemForm({ 
                                 name: item.name, 

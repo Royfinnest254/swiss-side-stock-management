@@ -103,7 +103,7 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
     try{const r=await api.put('/kitchen-planning/workspace',{document:doc,version});setVersion(r.version);setDirty(false);setMessage('Menus and recipes saved.');}
     catch(e){error(e);}finally{setBusy(false);}
   }
-  const inputs=()=>({menu,starts_on:start,ends_on:plus(start,6),guests:Array(7).fill(Math.max(0,Math.min(30,Math.floor(Number(guestCount)||0)))),guest_group_id:guestGroup,covers:null,overrides,extras,departments:['Kitchen',...selectedDepartments],workspace_version:version});
+  const inputs=()=>({menu,starts_on:start,ends_on:plus(start,6),guests:Array(7).fill(Math.max(0,Math.min(30,Math.floor(Number(guestCount)||0)))),guest_group_id:guestGroup,covers:null,overrides,extras,departments:['Kitchen',...selectedDepartments],workspace_version:version,location_id:localStorage.getItem('swiss_side_location_id')||'all'});
   async function calculate() {
     if(dirty)return setMessage('Save your menu and recipe changes before calculating.');
     if(!menu||!start||Number.isNaN(Date.parse(start)))return setMessage('Select a menu and start date.');

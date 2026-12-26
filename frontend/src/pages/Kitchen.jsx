@@ -8,6 +8,7 @@ import InformationalKgField from '../components/InformationalKgField';
 import StaffMemberInput, { getDefaultStaffMemberName } from '../components/StaffMemberInput';
 import StockHistoryModal from '../components/StockHistoryModal';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
+import InventoryLocationAction from '../components/InventoryLocationAction';
 import FolderBreadcrumb from '../components/FolderBreadcrumb';
 import { useFolderNavigation } from '../hooks/useFolderNavigation';
 import { CookingPot, Plus, Search, Loader2, Package, ArrowUpRight, ArrowDownLeft, Trash2, Clock, History, CheckCircle2, AlertCircle, Edit2, Wrench, Calendar, Filter, Folder } from 'lucide-react';
@@ -619,6 +620,7 @@ export default function Kitchen() {
                             {!item.is_folder && (
                               <button type="button" title="See History" onClick={() => setHistoryItem(item)} className="w-8 h-8 flex items-center justify-center bg-[#EEF2FF] text-[#4338CA] rounded-full hover:scale-110 transition-transform"><History size={16} /></button>
                             )}
+                            {!item.is_folder&&<InventoryLocationAction item={item} sourceTable="kitchen_items" />}
                             <button title="Edit Item" onClick={() => {
                               setItemForm({
                                 name: item.name,

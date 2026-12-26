@@ -142,12 +142,12 @@ router.delete('/:id', async (req, res) => {
     }
 
     // Soft delete only: set is_active = 0, deleted_at = NOW()
-    await pool.query('UPDATE users SET is_active = 0, deleted_at = NOW() WHERE id = ?', [targetId]);
+    await pool.query('UPDATE users SET is_active = 0, deleted_by = ?, deleted_at = NOW() WHERE id = ?', [req.user.id,targetId]);
 
     // Log action
     await pool.query(
       'INSERT INTO audit_logs (user_id, action, module, details) VALUES (?, "REMOVE_USER", "ADMIN", ?)',
-      [req.user.id, `Removed user account ${target.email}`]
+      [req.user.id, JSON.stringify({entity:{id:Number(targetId),email:target.email},old_value:{email:target.email,display_name:target.display_name,role:target.role,is_active:target.is_active},new_value:{is_active:0},timestamp:new Date().toISOString()})]
     );
 
     clearUserCache(targetId);
@@ -191,7 +191,7 @@ router.put('/:id', async (req, res) => {
     // Log action
     await pool.query(
       'INSERT INTO audit_logs (user_id, action, module, details) VALUES (?, "EDIT_USER", "ADMIN", ?)',
-      [req.user.id, `Modified user account ${target.email}`]
+      [req.user.id, JSON.stringify({entity:{id:Number(targetId),email:target.email},old_value:{email:target.email,display_name:target.display_name,phone:target.phone,job_title:target.job_title,role:target.role},new_value:{email:email.trim().toLowerCase(),display_name:display_name||null,phone:phone||null,job_title:job_title||null,role:nextRole},timestamp:new Date().toISOString()})]
     );
 
     clearUserCache(targetId);
@@ -218,7 +218,7 @@ router.patch('/:id/promote', async (req, res) => {
     // Log action in audit logs
     await pool.query(
       'INSERT INTO audit_logs (user_id, action, module, details) VALUES (?, "PROMOTE_ADMIN", "ADMIN", ?)',
-      [req.user.id, `Promoted user account ${target.email} to Administrator`]
+      [req.user.id, JSON.stringify({entity:{id:Number(targetId),email:target.email},old_value:{role:target.role},new_value:{role:'admin'},timestamp:new Date().toISOString()})]
     );
 
     clearUserCache(targetId);

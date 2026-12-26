@@ -5,6 +5,7 @@ const PDFDocument = require('pdfkit');
 const path = require('path');
 const { requireAuth, requireStaff } = require('../middleware/auth');
 const { effectiveRecipe } = require('../utils/planningRules');
+const { inventoryRows, writeAudit } = require('../utils/locations');
 router.use(requireAuth, requireStaff);
 
 const sources = {
@@ -192,6 +193,7 @@ router.put('/workspace', async (req,res)=>{
     const [[current]]=await conn.query('SELECT document FROM kitchen_planning_workspace WHERE id=1 FOR UPDATE');
     const previous=parse(current?.document)||empty();
     const changedRecipes=recipeChanges(previous.recipes,document.recipes);
+    const changedMenus=[...new Set([...Object.keys(previous.menus||{}),...Object.keys(document.menus||{})])].filter(name=>JSON.stringify(previous.menus?.[name]??null)!==JSON.stringify(document.menus?.[name]??null));
     if(changedRecipes.length>100){await conn.rollback();return res.status(400).json({error:'Save at most 100 recipe changes at once.'});}
     await syncRecipeAndMenuTables(conn,document,req.user.id);
     const [result]=await conn.query('UPDATE kitchen_planning_workspace SET document=?, version=version+1, updated_by=? WHERE id=1 AND version=?',[JSON.stringify(document),req.user.id,version]);
@@ -201,14 +203,17 @@ router.put('/workspace', async (req,res)=>{
         req.user.id,'RECIPE_EDITED','KITCHEN_PLANNING',JSON.stringify({user_id:req.user.id,timestamp:new Date().toISOString(),field_changed:change.name,old_value:change.old_value,new_value:change.new_value})
       ]);
     }
+    for(const name of changedMenus){
+      await writeAudit(conn,req.user.id,'MENU_EDITED','Kitchen Planning',{entity:{name},old_value:previous.menus?.[name]??null,new_value:document.menus?.[name]??null});
+    }
     await conn.commit();res.json({version:version+1});
   } catch(err){await conn.rollback();return fail(res,err);} finally {conn.release();}
 });
-router.get('/inventory', async (_req,res)=>{
+router.get('/inventory', async (req,res)=>{
   try {
     const items=[];
     for (const [table,department] of Object.entries(sources)) {
-      const [rows]=await pool.query(`SELECT id,name,unit,base_unit,default_purchase_unit,conversion_factor,quantity,unit_price,reorder_level,reorder_target,auto_reorder_enabled,COALESCE(item_type,'stocked') AS item_type FROM \`${table}\` WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked') IN ('stocked','purchase_only') ORDER BY name`);
+      const rows=await inventoryRows(pool,table,req);
       items.push(...rows.map(r=>({...r,source_table:table,department})));
     }
     const [aliases]=await pool.query(`SELECT a.supplier_id,s.name supplier_name,a.raw_name,a.purchase_unit,a.conversion_factor,a.target_source_table,a.target_item_id
@@ -249,7 +254,9 @@ async function calculate(conn,inputs) {
   if(doc.menuDates?.[inputs.menu] && doc.menuDates[inputs.menu]!==inputs.starts_on)
     throw Object.assign(Error('The selected menu belongs to a different week.'),{status:400});
   if (Number(workspace.version)!==Number(inputs.workspace_version)) throw Object.assign(Error('The menu library changed. Reload it before calculating.'),{status:409});
-  const [items]=await conn.query("SELECT id,name,unit,base_unit,quantity,unit_price FROM kitchen_items WHERE is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')='stocked'");
+  const locationId=Number(inputs.location_id)||null;
+  const quantityExpr=locationId?'COALESCE((SELECT b.quantity FROM inventory_location_balances b WHERE b.source_table=\'kitchen_items\' AND b.inventory_item_id=i.id AND b.location_id=?),0)':'COALESCE((SELECT SUM(b.quantity) FROM inventory_location_balances b WHERE b.source_table=\'kitchen_items\' AND b.inventory_item_id=i.id),i.quantity,0)';
+  const [items]=await conn.query(`SELECT i.id,i.name,i.unit,i.base_unit,${quantityExpr} AS quantity,i.unit_price FROM kitchen_items i WHERE i.is_active=1 AND COALESCE(i.is_folder,0)=0 AND COALESCE(i.item_type,'stocked')='stocked'`,locationId?[locationId]:[]);
   const catalog=new Map(items.map(i=>[Number(i.id),i]));
   const demand=new Map(), missing=new Set();
   for (const [mi,meal] of meals.entries()) for(let day=0;day<7;day++) {
@@ -362,12 +369,13 @@ router.put('/plans/:id/draft',async(req,res)=>{
   const conn=await pool.getConnection();
   try{
     await conn.beginTransaction();
-    const [[existing]]=await conn.query('SELECT id,shopping_list_id FROM kitchen_budget_plans WHERE id=? FOR UPDATE',[req.params.id]);
+    const [[existing]]=await conn.query('SELECT id,name,inputs,snapshot,workspace_version,shopping_list_id FROM kitchen_budget_plans WHERE id=? FOR UPDATE',[req.params.id]);
     if(!existing){await conn.rollback();return res.status(404).json({error:'Weekly folder not found.'});}
     if(existing.shopping_list_id){await conn.rollback();return res.status(409).json({error:'This shopping list was already sent. Open a new folder to make changes.'});}
     const snapshot={lines:[],missing:[],total:0,incomplete:true,draft:true,workspace_version:Number(inputs.workspace_version)};
     await conn.query('UPDATE kitchen_budget_plans SET name=?,inputs=?,snapshot=?,workspace_version=?,updated_by=? WHERE id=?',[name.trim(),JSON.stringify(inputs),JSON.stringify(snapshot),inputs.workspace_version,req.user.id,existing.id]);
     await syncPlanGuestCounts(conn,inputs,req.user.id);
+    await writeAudit(conn,req.user.id,'WEEKLY_SHOPPING_EDITED','Kitchen Planning',{entity:{id:existing.id,name:name.trim()},old_value:{name:existing.name,inputs:parse(existing.inputs),snapshot:parse(existing.snapshot),workspace_version:existing.workspace_version},new_value:{name:name.trim(),inputs,snapshot,workspace_version:inputs.workspace_version}});
     await conn.commit();
     res.json({id:existing.id,name:name.trim(),inputs,snapshot,shopping_list_id:null});
   }catch(err){await conn.rollback();return fail(res,err);}finally{conn.release();}
@@ -376,7 +384,7 @@ router.delete('/plans/:id',async(req,res)=>{
   const conn=await pool.getConnection();
   try{
     await conn.beginTransaction();
-    const [[plan]]=await conn.query('SELECT id,shopping_list_id FROM kitchen_budget_plans WHERE id=? FOR UPDATE',[req.params.id]);
+    const [[plan]]=await conn.query('SELECT id,name,inputs,snapshot,shopping_list_id FROM kitchen_budget_plans WHERE id=? FOR UPDATE',[req.params.id]);
     if(!plan){await conn.rollback();return res.status(404).json({error:'Budget not found.'});}
     const [[linked]]=await conn.query('SELECT receipt_id FROM kitchen_budget_receipts WHERE budget_id=? LIMIT 1',[plan.id]);
     if(linked){await conn.rollback();return res.status(409).json({error:'A budget with linked receipts must be retained.'});}
@@ -388,6 +396,7 @@ router.delete('/plans/:id',async(req,res)=>{
       await conn.query('DELETE FROM shopping_lists WHERE id=?',[plan.shopping_list_id]);
     }
     await conn.query('DELETE FROM kitchen_budget_plans WHERE id=?',[plan.id]);
+    await writeAudit(conn,req.user.id,'WEEKLY_SHOPPING_DELETED','Kitchen Planning',{entity:{id:plan.id,name:plan.name},old_value:{name:plan.name,inputs:parse(plan.inputs),snapshot:parse(plan.snapshot),shopping_list_id:plan.shopping_list_id},new_value:null});
     await conn.commit();res.json({success:true});
   }catch(err){await conn.rollback();return fail(res,err);}finally{conn.release();}
 });

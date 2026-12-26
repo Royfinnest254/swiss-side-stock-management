@@ -1053,7 +1053,7 @@ router.get('/shopping-lists/:id', async (req, res) => {
 router.put('/shopping-lists/:id', async (req, res) => {
   const { name, status } = req.body;
   try {
-    const [lists] = await pool.query('SELECT * FROM shopping_lists WHERE id = ?', [req.params.id]);
+    const [lists] = await pool.query('SELECT * FROM shopping_lists WHERE id = ? FOR UPDATE', [req.params.id]);
     if (!lists.length) return res.status(404).json({ error: 'Shopping list not found.' });
 
     let sql = 'UPDATE shopping_lists SET id = id';
@@ -1064,6 +1064,8 @@ router.put('/shopping-lists/:id', async (req, res) => {
     params.push(req.params.id);
 
     await pool.query(sql, params);
+    const [[after]]=await pool.query('SELECT * FROM shopping_lists WHERE id=?',[req.params.id]);
+    await pool.query('INSERT INTO audit_logs (user_id,action,module,details) VALUES (?,?,?,?)',[req.user.id,'SHOPPING_LIST_EDITED','Needs',JSON.stringify({entity:{id:Number(req.params.id),name:after?.name},old_value:lists[0],new_value:after})]);
     res.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -1073,15 +1075,26 @@ router.put('/shopping-lists/:id', async (req, res) => {
 
 // DELETE /api/reports/shopping-lists/:id — Delete a list (items deleted cascade)
 router.delete('/shopping-lists/:id', async (req, res) => {
+  const conn=await pool.getConnection();
   try {
-    const [[plan]]=await pool.query('SELECT id FROM kitchen_budget_plans WHERE shopping_list_id=? LIMIT 1',[req.params.id]);
-    if(plan)return res.status(409).json({error:'Delete this linked draft from Weekly Shopping → Saved budgets.'});
-    await pool.query('DELETE FROM shopping_lists WHERE id = ?', [req.params.id]);
+    await conn.beginTransaction();
+    const [[list]]=await conn.query('SELECT * FROM shopping_lists WHERE id=? FOR UPDATE',[req.params.id]);
+    if(!list){await conn.rollback();return res.status(404).json({error:'Shopping list not found.'});}
+    const [[plan]]=await conn.query('SELECT id FROM kitchen_budget_plans WHERE shopping_list_id=? LIMIT 1 FOR UPDATE',[req.params.id]);
+    if(plan){await conn.rollback();return res.status(409).json({error:'Delete this linked draft from Weekly Shopping → Saved budgets.'});}
+    if(list.status!=='Draft'){await conn.rollback();return res.status(409).json({error:'Only an unsubmitted draft list can be deleted.'});}
+    const [[purchased]]=await conn.query('SELECT id FROM shopping_list_items WHERE list_id=? AND purchased=1 LIMIT 1 FOR UPDATE',[req.params.id]);
+    if(purchased){await conn.rollback();return res.status(409).json({error:'This list has purchase records, so it must be retained.'});}
+    await conn.query('DELETE FROM shopping_list_items WHERE list_id=?',[req.params.id]);
+    await conn.query('DELETE FROM shopping_lists WHERE id = ?', [req.params.id]);
+    await conn.query('INSERT INTO audit_logs (user_id,action,module,details) VALUES (?,?,?,?)',[req.user.id,'SHOPPING_LIST_DELETED','Needs',JSON.stringify({entity:{id:Number(req.params.id),name:list.name},old_value:list,new_value:null})]);
+    await conn.commit();
     res.json({ success: true });
   } catch (err) {
+    await conn.rollback();
     console.error(err);
     res.status(500).json({ error: 'Server error.' });
-  }
+  } finally { conn.release(); }
 });
 
 // POST /api/reports/shopping-lists/:id/items — Add item to list
@@ -1146,13 +1159,17 @@ router.post('/shopping-lists/:id/items', async (req, res) => {
 // DELETE /api/reports/shopping-lists/:id/items/:itemId — Delete item from list
 router.delete('/shopping-lists/:id/items/:itemId', async (req, res) => {
   try {
-    const [lists] = await pool.query('SELECT list_type FROM shopping_lists WHERE id = ?', [req.params.id]);
+    const [lists] = await pool.query('SELECT id,name,list_type FROM shopping_lists WHERE id = ?', [req.params.id]);
     if (!lists.length) return res.status(404).json({ error: 'Shopping list not found.' });
+    const [[line]]=await pool.query('SELECT * FROM shopping_list_items WHERE list_id=? AND id=?',[req.params.id,req.params.itemId]);
+    if(!line)return res.status(404).json({error:'Shopping list line not found.'});
+    if(Number(line.purchased))return res.status(409).json({error:'A purchased line cannot be removed from its history.'});
     if (lists[0].list_type === 'reorder') {
       await pool.query('UPDATE shopping_list_items SET is_included = 0 WHERE list_id = ? AND id = ? AND purchased = 0', [req.params.id, req.params.itemId]);
     } else {
       await pool.query('DELETE FROM shopping_list_items WHERE list_id = ? AND id = ?', [req.params.id, req.params.itemId]);
     }
+    await pool.query('INSERT INTO audit_logs (user_id,action,module,details) VALUES (?,?,?,?)',[req.user.id,'SHOPPING_LIST_LINE_REMOVED','Needs',JSON.stringify({entity:{list_id:Number(req.params.id),list_name:lists[0].name,item_id:Number(req.params.itemId),item_name:line.name},old_value:line,new_value:null})]);
     res.json({ success: true });
   } catch (err) {
     console.error(err);

@@ -1,47 +1,19 @@
 const router = require('express').Router();
 const pool = require('../db');
 const { requireAuth } = require('../middleware/auth');
+const { inventoryRows } = require('../utils/locations');
 
 router.get('/inventory-search', requireAuth, async (req, res) => {
   const query = String(req.query.q || '').trim();
   if (!query) return res.json([]);
 
   try {
-    const searchTerm = `%${query}%`;
-    const [rows] = await pool.query(`
-      SELECT id, name, quantity, unit, reorder_level, module FROM (
-        SELECT id, CONVERT(name USING utf8mb4) COLLATE utf8mb4_general_ci AS name, quantity,
-               CONVERT(unit USING utf8mb4) COLLATE utf8mb4_general_ci AS unit, reorder_level,
-               'Kitchen' COLLATE utf8mb4_general_ci AS module, is_folder FROM kitchen_items WHERE is_active = 1
-        UNION ALL
-        SELECT id, CONVERT(name USING utf8mb4) COLLATE utf8mb4_general_ci, quantity,
-               CONVERT(unit USING utf8mb4) COLLATE utf8mb4_general_ci, reorder_level,
-               'Spa' COLLATE utf8mb4_general_ci, is_folder FROM spa_items WHERE is_active = 1
-        UNION ALL
-        SELECT id, CONVERT(name USING utf8mb4) COLLATE utf8mb4_general_ci, quantity,
-               CONVERT(unit USING utf8mb4) COLLATE utf8mb4_general_ci, reorder_level,
-               'Shop' COLLATE utf8mb4_general_ci, is_folder FROM shop_items WHERE is_active = 1
-        UNION ALL
-        SELECT id, CONVERT(name USING utf8mb4) COLLATE utf8mb4_general_ci, quantity,
-               CONVERT(unit USING utf8mb4) COLLATE utf8mb4_general_ci, reorder_level,
-               'Supplies' COLLATE utf8mb4_general_ci, is_folder FROM supplies_items WHERE is_active = 1
-        UNION ALL
-        SELECT id, CONVERT(name USING utf8mb4) COLLATE utf8mb4_general_ci, quantity,
-               CONVERT(unit USING utf8mb4) COLLATE utf8mb4_general_ci, reorder_level,
-               'Laundry' COLLATE utf8mb4_general_ci, is_folder FROM laundry_items WHERE is_active = 1
-        UNION ALL
-        SELECT id, CONVERT(name USING utf8mb4) COLLATE utf8mb4_general_ci, quantity,
-               CONVERT(unit USING utf8mb4) COLLATE utf8mb4_general_ci, reorder_level,
-               'Gym' COLLATE utf8mb4_general_ci, is_folder FROM gym_inventory WHERE is_active = 1
-        UNION ALL
-        SELECT id, CONVERT(name USING utf8mb4) COLLATE utf8mb4_general_ci, quantity,
-               CONVERT(unit USING utf8mb4) COLLATE utf8mb4_general_ci, reorder_level,
-               'General Supplies' COLLATE utf8mb4_general_ci, is_folder FROM general_supplies WHERE is_active = 1
-      ) inventory
-      WHERE COALESCE(is_folder, 0) = 0 AND name LIKE ?
-      ORDER BY name
-      LIMIT 50
-    `, [searchTerm]);
+    const searchTerm = query.toLocaleLowerCase();
+    const sources = [['kitchen_items','Kitchen'],['spa_items','Spa'],['shop_items','Shop'],['supplies_items','Supplies'],['laundry_items','Laundry'],['gym_inventory','Gym'],['general_supplies','General Supplies']];
+    const groups = await Promise.all(sources.map(async ([table,module]) => (await inventoryRows(pool,table,req))
+      .filter(row => !row.is_folder && String(row.name||'').toLocaleLowerCase().includes(searchTerm))
+      .map(row => ({id:row.id,name:row.name,quantity:row.quantity,unit:row.unit,reorder_level:row.reorder_level,module}))));
+    const rows = groups.flat().sort((a,b)=>a.name.localeCompare(b.name)).slice(0,50);
     res.json(rows);
   } catch (err) {
     console.error('[Dashboard Inventory Search Error]', err);
@@ -51,24 +23,8 @@ router.get('/inventory-search', requireAuth, async (req, res) => {
 
 router.get('/', requireAuth, async (req, res) => {
   try {
-    const [stock] = await pool.query(`
-      SELECT 
-        COUNT(*) as total,
-        SUM(CASE WHEN quantity < reorder_level AND reorder_level > 0 THEN 1 ELSE 0 END) as low_stock
-      FROM (
-        SELECT quantity, reorder_level FROM kitchen_items WHERE is_active = 1
-        UNION ALL
-        SELECT quantity, reorder_level FROM spa_items WHERE is_active = 1
-        UNION ALL
-        SELECT quantity, reorder_level FROM shop_items WHERE is_active = 1
-        UNION ALL
-        SELECT quantity, reorder_level FROM supplies_items WHERE is_active = 1
-        UNION ALL
-        SELECT quantity, reorder_level FROM laundry_items WHERE is_active = 1
-        UNION ALL
-        SELECT quantity, reorder_level FROM gym_inventory WHERE is_active = 1
-      ) combined
-    `).catch(() => [[{ total: 0, low_stock: 0 }]]);
+    const stockRows=(await Promise.all(['kitchen_items','spa_items','shop_items','supplies_items','laundry_items','gym_inventory','general_supplies'].map(table=>inventoryRows(pool,table,req)))).flat().filter(row=>!row.is_folder&&String(row.item_type||'stocked')==='stocked');
+    const stock=[{total:stockRows.length,low_stock:stockRows.filter(row=>Number(row.reorder_level)>0&&Number(row.quantity)<Number(row.reorder_level)).length}];
 
     const [[mKit], [mSpa], [mGym], [mShop], [mSupp], [mLau], [mNeeds]] = await Promise.all([
       pool.query("SELECT COUNT(*) as c FROM kitchen_maintenance WHERE status = 'pending'").catch(() => [[{ c: 0 }]]),
@@ -145,26 +101,21 @@ router.get('/', requireAuth, async (req, res) => {
 
 router.get('/metrics', requireAuth, async (req, res) => {
   try {
-    const [
-      [kitchenStats], [spaStats], [shopStats], [gymStats], [suppliesStats], [laundryStats], [accommodationStats], [requestsStats]
-    ] = await Promise.all([
-      pool.query('SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN quantity < reorder_level AND reorder_level > 0 THEN 1 ELSE 0 END), 0) as low FROM kitchen_items WHERE is_active = 1').catch(() => [[{ total: 0, low: 0 }]]),
-      pool.query('SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN quantity < reorder_level AND reorder_level > 0 THEN 1 ELSE 0 END), 0) as low FROM spa_items WHERE is_active = 1').catch(() => [[{ total: 0, low: 0 }]]),
-      pool.query('SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN quantity < reorder_level AND reorder_level > 0 THEN 1 ELSE 0 END), 0) as low FROM shop_items WHERE is_active = 1').catch(() => [[{ total: 0, low: 0 }]]),
-      pool.query('SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN quantity < reorder_level AND reorder_level > 0 THEN 1 ELSE 0 END), 0) as low FROM gym_inventory WHERE is_active = 1').catch(() => [[{ total: 0, low: 0 }]]),
-      pool.query('SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN quantity < reorder_level AND reorder_level > 0 THEN 1 ELSE 0 END), 0) as low FROM supplies_items WHERE is_active = 1').catch(() => [[{ total: 0, low: 0 }]]),
-      pool.query('SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN quantity < reorder_level AND reorder_level > 0 THEN 1 ELSE 0 END), 0) as low FROM laundry_items WHERE is_active = 1').catch(() => [[{ total: 0, low: 0 }]]),
+    const [kitchenRows,spaRows,shopRows,gymRows,suppliesRows,laundryRows]=await Promise.all(['kitchen_items','spa_items','shop_items','gym_inventory','supplies_items','laundry_items'].map(table=>inventoryRows(pool,table,req)));
+    const [[accommodationStats],[requestsStats]]=await Promise.all([
       pool.query("SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN condition_status IN ('needs_attention','broken','missing') THEN 1 ELSE 0 END), 0) as low FROM accommodation_house_items WHERE is_active = 1").catch(() => [[{ total: 0, low: 0 }]]),
       pool.query("SELECT COUNT(*) as pending FROM needs WHERE status = 'pending' AND is_active = 1").catch(() => [[{ pending: 0 }]])
     ]);
+    const stats=rows=>{const items=rows.filter(row=>!row.is_folder&&String(row.item_type||'stocked')==='stocked');return {total:items.length,low:items.filter(row=>Number(row.reorder_level)>0&&Number(row.quantity)<Number(row.reorder_level)).length};};
+    const kitchenStats=stats(kitchenRows),spaStats=stats(spaRows),shopStats=stats(shopRows),gymStats=stats(gymRows),suppliesStats=stats(suppliesRows),laundryStats=stats(laundryRows);
 
     res.json({
-      kitchen: { total: kitchenStats[0].total, low: parseInt(kitchenStats[0].low) },
-      spa: { total: spaStats[0].total, low: parseInt(spaStats[0].low) },
-      shop: { total: shopStats[0].total, low: parseInt(shopStats[0].low) },
-      gym: { total: gymStats[0].total, low: parseInt(gymStats[0].low) },
-      supplies: { total: suppliesStats[0].total, low: parseInt(suppliesStats[0].low) },
-      laundry: { total: laundryStats[0].total, low: parseInt(laundryStats[0].low) },
+      kitchen: kitchenStats,
+      spa: spaStats,
+      shop: shopStats,
+      gym: gymStats,
+      supplies: suppliesStats,
+      laundry: laundryStats,
       accommodation: { total: accommodationStats[0].total, low: parseInt(accommodationStats[0].low) },
       requests: { pending: requestsStats[0].pending }
     });

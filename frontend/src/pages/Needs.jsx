@@ -26,6 +26,7 @@ export default function Needs() {
   // Requests Modals
   const [needModal, setNeedModal] = useState({ open: false, mode: 'add', data: null });
   const [statusModal, setStatusModal] = useState({ open: false, action: '', data: null });
+  const [deleteNeedModal, setDeleteNeedModal] = useState({ open: false, data: null });
   const [addToListModal, setAddToListModal] = useState({ open: false, need: null, listId: '', newListName: '', isCreatingNew: false });
   const [adminNotes, setAdminNotes] = useState('');
 
@@ -203,6 +204,21 @@ export default function Needs() {
       fetchLists();
     } catch {
       toast.error('Failed to delete list');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeleteNeed = async () => {
+    if (!deleteNeedModal.data) return;
+    setSubmitting(true);
+    try {
+      await api.delete(`/needs/${deleteNeedModal.data.id}`);
+      setNeeds(current => current.filter(item => item.id !== deleteNeedModal.data.id));
+      toast.success('Request removed');
+      setDeleteNeedModal({ open: false, data: null });
+    } catch (error) {
+      toast.error(error?.error || 'Could not remove request');
     } finally {
       setSubmitting(false);
     }
@@ -672,6 +688,9 @@ export default function Needs() {
                           )}
                           {isAdmin && (
                             <>
+                              <button onClick={() => setDeleteNeedModal({ open: true, data: need })} title="Delete request" className="h-8 w-8 bg-red-50 text-red-600 rounded-lg flex items-center justify-center hover:bg-red-100 transition-colors shrink-0">
+                                <Trash2 size={13} />
+                              </button>
                               {need.status === 'pending' && (
                                 <button onClick={() => setStatusModal({ open: true, action: 'Approve', data: need })} className="h-8 px-2 bg-indigo-50 text-indigo-700 text-[9px] font-black uppercase tracking-widest rounded-lg hover:scale-105 transition-transform shrink-0">
                                   Approve
@@ -1434,6 +1453,7 @@ export default function Needs() {
 
       <DeleteConfirmModal isOpen={deleteListModal.open} onClose={() => setDeleteListModal({ open: false, data: null })} onConfirm={handleDeleteList} loading={submitting} title="Remove shopping list" />
       <DeleteConfirmModal isOpen={deleteItemModal.open} onClose={() => setDeleteItemModal({ open: false, data: null })} onConfirm={handleDeleteItem} loading={submitting} title="Remove Item from List" />
+      <DeleteConfirmModal isOpen={deleteNeedModal.open} onClose={() => setDeleteNeedModal({ open: false, data: null })} onConfirm={handleDeleteNeed} loading={submitting} title="Remove request" />
 
     </div>
   );

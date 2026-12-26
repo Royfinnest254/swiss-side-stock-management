@@ -60,6 +60,76 @@ async function runAutoMigrations() {
   console.log('[AutoMigration] Checking database schema health...');
 
   try {
+    // Multi-building inventory: keep the catalogue item ID stable and store
+    // physical quantities per location in a separate balance table.
+    await pool.query(`CREATE TABLE IF NOT EXISTS locations (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      name VARCHAR(120) NOT NULL,
+      type ENUM('central','building') NOT NULL DEFAULT 'building',
+      is_active TINYINT(1) NOT NULL DEFAULT 1,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_locations_name (name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    await pool.query("INSERT IGNORE INTO locations (name,type) VALUES ('Central Store','central'),('Main Building','building'),('Building 2','building')");
+    await pool.query(`CREATE TABLE IF NOT EXISTS inventory_location_balances (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      source_table VARCHAR(64) NOT NULL,
+      inventory_item_id BIGINT UNSIGNED NOT NULL,
+      location_id BIGINT UNSIGNED NOT NULL,
+      quantity DECIMAL(14,3) NOT NULL DEFAULT 0,
+      updated_by BIGINT UNSIGNED NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_inventory_location_balance (source_table,inventory_item_id,location_id),
+      KEY ix_inventory_location_location (location_id,source_table),
+      CONSTRAINT fk_inventory_location_balance_location FOREIGN KEY (location_id) REFERENCES locations(id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS stock_transfers (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      department VARCHAR(64) NOT NULL,
+      source_table VARCHAR(64) NOT NULL,
+      item_id BIGINT UNSIGNED NOT NULL,
+      from_location_id BIGINT UNSIGNED NOT NULL,
+      to_location_id BIGINT UNSIGNED NOT NULL,
+      quantity DECIMAL(14,3) NOT NULL,
+      unit VARCHAR(50) NOT NULL,
+      note VARCHAR(500) NULL,
+      transferred_by BIGINT UNSIGNED NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      KEY ix_stock_transfer_date (created_at),
+      KEY ix_stock_transfer_item (source_table,item_id),
+      CONSTRAINT fk_stock_transfer_from FOREIGN KEY (from_location_id) REFERENCES locations(id),
+      CONSTRAINT fk_stock_transfer_to FOREIGN KEY (to_location_id) REFERENCES locations(id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    const locationTables = ['kitchen_items','supplies_items','general_supplies','laundry_items','spa_items','gym_inventory','accommodation_house_items','shop_items','gym_items','room_items'];
+    const balanceTables = ['kitchen_items','supplies_items','general_supplies','laundry_items','spa_items','gym_inventory','shop_items'];
+    for (const table of locationTables) {
+      if (!(await tableExists(table))) continue;
+      await addColumnIfMissing(table, 'location_id', 'BIGINT UNSIGNED NULL');
+      await addColumnIfMissing(table, 'deleted_at', 'DATETIME NULL');
+      await addColumnIfMissing(table, 'deleted_by', 'INT NULL');
+      try {
+        await pool.query("UPDATE `"+table+"` SET location_id=(SELECT id FROM locations WHERE name='Main Building' LIMIT 1) WHERE location_id IS NULL");
+        if (!balanceTables.includes(table)) continue;
+        await pool.query(`INSERT IGNORE INTO inventory_location_balances (source_table,inventory_item_id,location_id,quantity)
+          SELECT ?,i.id,i.location_id,COALESCE(i.quantity,0) FROM \`${table}\` i
+          WHERE COALESCE(i.is_folder,0)=0 AND COALESCE(i.item_type,'stocked')<>'tracked' AND i.location_id IS NOT NULL`, [table]);
+      } catch (err) { console.error(`[AutoMigration ERROR] Failed to seed location balances for ${table}:`, err.message); }
+    }
+    if (await tableExists('inventory_receipts')) {
+      await addColumnIfMissing('inventory_receipts', 'location_id', 'BIGINT UNSIGNED NULL');
+      await pool.query("UPDATE inventory_receipts SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL");
+    }
+    if (await tableExists('needs')) {
+      await addColumnIfMissing('needs', 'location_id', 'BIGINT UNSIGNED NULL');
+      await pool.query("UPDATE needs SET location_id=(SELECT id FROM locations WHERE name='Main Building' LIMIT 1) WHERE location_id IS NULL");
+      await addColumnIfMissing('needs', 'deleted_by', 'INT NULL');
+    }
+    if (await tableExists('transactions')) {
+      await addColumnIfMissing('transactions', 'location_id', 'BIGINT UNSIGNED NULL');
+      await pool.query("UPDATE transactions SET location_id=(SELECT id FROM locations WHERE name='Main Building' LIMIT 1) WHERE location_id IS NULL");
+    }
+
     // 1. Align Users table
     if (await tableExists('users')) {
       await addColumnIfMissing('users', 'display_name', 'VARCHAR(100) DEFAULT NULL');

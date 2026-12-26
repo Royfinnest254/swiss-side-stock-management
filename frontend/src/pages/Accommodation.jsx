@@ -3,6 +3,7 @@ import api from '../lib/api';
 import toast from 'react-hot-toast';
 import Modal from '../components/Modal';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
+import InventoryLocationAction from '../components/InventoryLocationAction';
 import { Home, Plus, Search, Loader2, Users, DoorOpen, Key, Calendar, ArrowRight, UserPlus, UserMinus, Settings, ClipboardList, Wrench, Package, Layers, CheckCircle2, Folder, Trash2 } from 'lucide-react';
 
 export default function Accommodation() {
@@ -325,6 +326,7 @@ export default function Accommodation() {
                           <span className="text-[9px] text-[#9CA3AF] font-black uppercase block">Qty: {item.quantity} &bull; {item.condition_status.replace('_', ' ')}</span>
                         </div>
                         <div className="flex items-center gap-1.5">
+                          <InventoryLocationAction item={item} sourceTable="accommodation_house_items" />
                           <button 
                             title="Log Maintenance"
                             onClick={() => setMaintModal({ open: true, targetName: `Room ${room.room_number} - ${item.name}`, data: room })}

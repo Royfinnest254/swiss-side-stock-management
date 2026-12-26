@@ -11,6 +11,7 @@ router.use(requireAuth, requireAdmin);
  */
 const MODULE_TABLE_MAP = {
   kitchen:        'kitchen_items',
+  general_supplies: 'general_supplies',
   spa:            'spa_items',
   shop:           'shop_items',
   gym:            'gym_inventory',
