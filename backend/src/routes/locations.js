@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const pool = require('../db');
-const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { requireAuth, requireStaff } = require('../middleware/auth');
 
 router.use(requireAuth);
 
@@ -11,7 +11,7 @@ router.get('/', async (_req, res) => {
   } catch (err) { console.error('[Locations GET]', err.message); res.status(500).json({ error: 'Could not load locations.' }); }
 });
 
-router.post('/', requireAdmin, async (req, res) => {
+router.post('/', requireStaff, async (req, res) => {
   const name = String(req.body?.name || '').trim().slice(0, 120);
   const type = req.body?.type === 'central' ? 'central' : 'building';
   if (!name) return res.status(400).json({ error: 'Location name is required.' });
@@ -22,7 +22,7 @@ router.post('/', requireAdmin, async (req, res) => {
   } catch (err) { if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'A location with that name already exists.' }); console.error('[Locations POST]', err.message); res.status(500).json({ error: 'Could not create location.' }); }
 });
 
-router.put('/:id', requireAdmin, async (req, res) => {
+router.put('/:id', requireStaff, async (req, res) => {
   const id = Number(req.params.id), name = String(req.body?.name || '').trim().slice(0, 120);
   const type = req.body?.type === 'central' ? 'central' : 'building';
   if (!Number.isSafeInteger(id) || id < 1 || !name) return res.status(400).json({ error: 'Valid location details are required.' });
@@ -30,14 +30,14 @@ router.put('/:id', requireAdmin, async (req, res) => {
     const [[before]] = await pool.query('SELECT id,name,type FROM locations WHERE id=? AND is_active=1', [id]);
     if (!before) return res.status(404).json({ error: 'Location not found.' });
     const [[central]] = await pool.query("SELECT id FROM locations WHERE name='Central Store' LIMIT 1");
-    if (Number(central?.id) === id && type !== 'central') return res.status(400).json({ error: 'Central Store must keep the central location type.' });
+    if (Number(central?.id) === id && (type !== 'central' || name !== 'Central Store')) return res.status(400).json({ error: 'Central Store is the fixed receiving location. Rename or edit buildings instead.' });
     await pool.query('UPDATE locations SET name=?,type=? WHERE id=?', [name, type, id]);
     await pool.query('INSERT INTO audit_logs (user_id,action,module,details) VALUES (?,?,?,?)', [req.user.id, 'LOCATION_UPDATED', 'LOCATIONS', JSON.stringify({ old_value: before, new_value: { id, name, type } })]);
     res.json({ success: true });
   } catch (err) { if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'A location with that name already exists.' }); console.error('[Locations PUT]', err.message); res.status(500).json({ error: 'Could not update location.' }); }
 });
 
-router.delete('/:id', requireAdmin, async (req, res) => {
+router.delete('/:id', requireStaff, async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid location.' });
   try {

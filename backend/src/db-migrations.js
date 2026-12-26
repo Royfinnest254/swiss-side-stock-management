@@ -70,7 +70,9 @@ async function runAutoMigrations() {
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE KEY uq_locations_name (name)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
-    await pool.query("INSERT IGNORE INTO locations (name,type) VALUES ('Central Store','central'),('Main Building','building'),('Building 2','building')");
+    // Central Store is the only predefined place. Staff create actual buildings
+    // from the UI because the property may have any number and naming scheme.
+    await pool.query("INSERT IGNORE INTO locations (name,type) VALUES ('Central Store','central')");
     await pool.query(`CREATE TABLE IF NOT EXISTS inventory_location_balances (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       source_table VARCHAR(64) NOT NULL,
@@ -109,7 +111,7 @@ async function runAutoMigrations() {
       await addColumnIfMissing(table, 'deleted_at', 'DATETIME NULL');
       await addColumnIfMissing(table, 'deleted_by', 'INT NULL');
       try {
-        await pool.query("UPDATE `"+table+"` SET location_id=(SELECT id FROM locations WHERE name='Main Building' LIMIT 1) WHERE location_id IS NULL");
+        await pool.query("UPDATE `"+table+"` SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL");
         if (!balanceTables.includes(table)) continue;
         await pool.query(`INSERT IGNORE INTO inventory_location_balances (source_table,inventory_item_id,location_id,quantity)
           SELECT ?,i.id,i.location_id,COALESCE(i.quantity,0) FROM \`${table}\` i
@@ -122,12 +124,12 @@ async function runAutoMigrations() {
     }
     if (await tableExists('needs')) {
       await addColumnIfMissing('needs', 'location_id', 'BIGINT UNSIGNED NULL');
-      await pool.query("UPDATE needs SET location_id=(SELECT id FROM locations WHERE name='Main Building' LIMIT 1) WHERE location_id IS NULL");
+      await pool.query("UPDATE needs SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL");
       await addColumnIfMissing('needs', 'deleted_by', 'INT NULL');
     }
     if (await tableExists('transactions')) {
       await addColumnIfMissing('transactions', 'location_id', 'BIGINT UNSIGNED NULL');
-      await pool.query("UPDATE transactions SET location_id=(SELECT id FROM locations WHERE name='Main Building' LIMIT 1) WHERE location_id IS NULL");
+      await pool.query("UPDATE transactions SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL");
     }
 
     // 1. Align Users table

@@ -1,8 +1,10 @@
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Menu, LogOut, ArrowLeft, Plus, MapPin } from 'lucide-react';
+import { Menu, LogOut, ArrowLeft, Plus, MapPin, Pencil, Trash2, Building2 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import api from '../lib/api';
+import Modal from './Modal';
+import DeleteConfirmModal from './DeleteConfirmModal';
 
 export default function TopBar({ onMenuClick, preview = false, previewTitle = null }) {
   const location = useLocation();
@@ -15,6 +17,11 @@ export default function TopBar({ onMenuClick, preview = false, previewTitle = nu
   });
   const [locations, setLocations] = useState([]);
   const [locationId, setLocationId] = useState(localStorage.getItem('swiss_side_location_id') || '');
+  const [manageOpen, setManageOpen] = useState(false);
+  const [locationName, setLocationName] = useState('');
+  const [editingLocation, setEditingLocation] = useState(null);
+  const [savingLocation, setSavingLocation] = useState(false);
+  const [deleteLocation, setDeleteLocation] = useState(null);
   const displayName = profile.displayName;
   const profilePhoto = profile.profilePhoto;
 
@@ -41,8 +48,8 @@ export default function TopBar({ onMenuClick, preview = false, previewTitle = nu
       const rows = data?.locations || [];
       setLocations(rows);
       const stored = localStorage.getItem('swiss_side_location_id');
-      const main = rows.find(row => row.name === 'Main Building');
-      const selected = stored === 'all' || rows.some(row => String(row.id) === stored) ? stored : String(main?.id || rows[0]?.id || 'all');
+      const central = rows.find(row => row.type === 'central');
+      const selected = stored === 'all' || rows.some(row => String(row.id) === stored) ? stored : String(central?.id || rows[0]?.id || 'all');
       setLocationId(selected);
       localStorage.setItem('swiss_side_location_id', selected);
       if (stored !== selected) window.location.reload();
@@ -58,6 +65,52 @@ export default function TopBar({ onMenuClick, preview = false, previewTitle = nu
     setLocationId(next);
     localStorage.setItem('swiss_side_location_id', next);
     window.location.reload();
+  };
+
+  const startLocationEdit = location => {
+    setEditingLocation(location);
+    setLocationName(location.name);
+  };
+
+  const saveLocation = async event => {
+    event.preventDefault();
+    const name = locationName.trim();
+    if (!name || savingLocation) return;
+    setSavingLocation(true);
+    try {
+      if (editingLocation) await api.put(`/locations/${editingLocation.id}`, { name, type: 'building' });
+      else await api.post('/locations', { name, type: 'building' });
+      const data = await api.get('/locations');
+      setLocations(data?.locations || []);
+      setLocationName('');
+      setEditingLocation(null);
+      toast.success(editingLocation ? 'Building name updated' : 'Building saved');
+      if (editingLocation && String(editingLocation.id) === localStorage.getItem('swiss_side_location_id')) window.location.reload();
+    } catch (error) {
+      toast.error(error?.error || 'Could not save this building');
+    } finally { setSavingLocation(false); }
+  };
+
+  const removeLocation = async () => {
+    if (!deleteLocation || savingLocation) return;
+    setSavingLocation(true);
+    try {
+      await api.delete(`/locations/${deleteLocation.id}`);
+      const data = await api.get('/locations');
+      const rows = data?.locations || [];
+      setLocations(rows);
+      if (String(deleteLocation.id) === localStorage.getItem('swiss_side_location_id')) {
+        const fallback = rows.find(row => row.type === 'central') || rows[0];
+        const next = String(fallback?.id || 'all');
+        localStorage.setItem('swiss_side_location_id', next);
+        setLocationId(next);
+      }
+      setDeleteLocation(null);
+      toast.success('Building removed');
+      window.location.reload();
+    } catch (error) {
+      toast.error(error?.error || 'Could not remove this building');
+    } finally { setSavingLocation(false); }
   };
 
   useEffect(() => {
@@ -116,7 +169,7 @@ export default function TopBar({ onMenuClick, preview = false, previewTitle = nu
       </div>
 
       <div className="flex items-center gap-2 md:gap-4">
-        {!preview && locations.length > 0 && <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#E7D9D1] bg-[#FFFCFA] px-2.5 py-1.5 text-xs font-bold text-[#704538]" title="Choose the building or store shown in inventory"><MapPin size={15}/><span className="hidden sm:inline">Location</span><select aria-label="Inventory location" value={locationId} onChange={changeLocation} className="max-w-32 bg-transparent text-xs font-bold outline-none sm:max-w-40"><option value="all">All Buildings</option>{locations.map(row=><option key={row.id} value={String(row.id)}>{row.name}</option>)}</select></label>}
+        {!preview && locations.length > 0 && <div className="flex items-center gap-1.5"><label className="inline-flex items-center gap-1.5 rounded-xl border border-[#E7D9D1] bg-[#FFFCFA] px-2.5 py-1.5 text-xs font-bold text-[#704538]" title="Choose the building or store shown in inventory"><MapPin size={15}/><span className="hidden sm:inline">Location</span><select aria-label="Inventory location" value={locationId} onChange={changeLocation} className="max-w-32 bg-transparent text-xs font-bold outline-none sm:max-w-40"><option value="all">All Locations</option>{locations.map(row=><option key={row.id} value={String(row.id)}>{row.name}</option>)}</select></label><button type="button" onClick={()=>setManageOpen(true)} className="inline-flex h-9 items-center gap-1 rounded-xl border border-[#E7D9D1] bg-white px-2.5 text-xs font-bold text-[#704538] hover:bg-[#FFF8F4]" title="Add or rename buildings"><Building2 size={15}/><span className="hidden xl:inline">Buildings</span></button></div>}
         {!preview&&<button type="button" onClick={()=>navigate('/needs?new=request')} className="btn-secondary inline-flex items-center gap-1 px-3 py-2" aria-label="Log request"><Plus size={16}/><span className="hidden sm:inline text-xs font-bold">Log request</span></button>}
         {/* Name + Role */}
         <div className="hidden md:flex flex-col text-right">
@@ -150,6 +203,21 @@ export default function TopBar({ onMenuClick, preview = false, previewTitle = nu
           <LogOut size={20} />
         </button>}
       </div>
+      <Modal isOpen={manageOpen} onClose={()=>{if(!savingLocation){setManageOpen(false);setEditingLocation(null);setLocationName('');}}} title="Manage buildings">
+        <div className="space-y-5">
+          <p className="text-sm text-slate-600">Add the buildings used by your team, name them, then use Transfer or Move on an item to assign it there. Central Store is the fixed receiving location.</p>
+          <div className="space-y-2">
+            {locations.map(row=><div key={row.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 px-4 py-3"><div className="min-w-0"><p className="truncate text-sm font-bold text-slate-800">{row.name}</p><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{row.type==='central'?'Receiving location':'Building'}</p></div>{row.type!=='central'&&<div className="flex shrink-0 gap-1"><button type="button" onClick={()=>startLocationEdit(row)} title={`Rename ${row.name}`} className="rounded-lg p-2 text-slate-500 hover:bg-amber-50 hover:text-amber-700"><Pencil size={15}/></button><button type="button" onClick={()=>setDeleteLocation(row)} title={`Remove ${row.name}`} className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"><Trash2 size={15}/></button></div>}</div>)}
+          </div>
+          <form onSubmit={saveLocation} className="rounded-2xl border border-[#E7D9D1] bg-[#FFFCFA] p-4">
+            <label className="block text-xs font-bold text-slate-600">{editingLocation?'Rename building':'New building name'}<input autoComplete="off" className="input-field mt-1" maxLength={120} required placeholder="Type the building name" value={locationName} onChange={event=>setLocationName(event.target.value)}/></label>
+            <div className="mt-3 flex justify-end gap-2">{editingLocation&&<button type="button" className="btn-secondary" disabled={savingLocation} onClick={()=>{setEditingLocation(null);setLocationName('');}}>Cancel rename</button>}<button type="submit" className="btn-primary" disabled={savingLocation||!locationName.trim()}><Plus size={15} className="mr-1 inline"/>{savingLocation?'Saving…':editingLocation?'Save building name':'Save building'}</button></div>
+          </form>
+        </div>
+      </Modal>
+      <DeleteConfirmModal isOpen={Boolean(deleteLocation)} onClose={()=>{if(!savingLocation)setDeleteLocation(null);}} onConfirm={removeLocation} loading={savingLocation} title={deleteLocation?`Remove “${deleteLocation.name}”?`:'Remove building'}>
+        <p className="mb-4 text-sm text-slate-600">A building with stock or assigned assets cannot be removed. Move those items first.</p>
+      </DeleteConfirmModal>
     </header>
   );
 }

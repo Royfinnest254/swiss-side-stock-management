@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const pool = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
-const { requestedLocationId, getMainLocationId } = require('../utils/locations');
+const { requestedLocationId, getDefaultLocationId } = require('../utils/locations');
 
 async function auditAccommodation(req,action,entity,oldValue,newValue){
   await pool.query('INSERT INTO audit_logs (user_id,action,module,details) VALUES (?,?,?,?)',[req.user.id,action,'Accommodation',JSON.stringify({entity,old_value:oldValue,new_value:newValue,timestamp:new Date().toISOString()})]);
@@ -186,7 +186,7 @@ router.post('/houses/:id/items', async (req, res) => {
   if (!name) return res.status(400).json({ error: 'Item name required.' });
   try {
     const requested=requestedLocationId(req);
-    const locationId=requested==='all'?await getMainLocationId(pool):requested;
+    const locationId=requested==='all'?await getDefaultLocationId(pool):requested;
     const [[location]]=await pool.query("SELECT id FROM locations WHERE id=? AND type='building' AND is_active=1",[locationId]);
     if(!location)return res.status(400).json({error:'Choose an active building for this asset.'});
     await pool.query(

@@ -33,8 +33,8 @@ async function auditInventoryEdit(db,req,table,itemId,before,after){
   await writeAudit(db,req.user.id,'INVENTORY_ITEM_EDITED',INVENTORY_TABLES[table],{entity:{source_table:table,item_id:Number(itemId),name:after.name},old_value:before,new_value:after});
 }
 
-async function getMainLocationId(db) {
-  const [[row]] = await db.query("SELECT id FROM locations WHERE name='Main Building' AND is_active=1 LIMIT 1");
+async function getDefaultLocationId(db) {
+  const [[row]] = await db.query("SELECT id FROM locations WHERE name='Central Store' AND type='central' AND is_active=1 LIMIT 1");
   return row?.id || null;
 }
 
@@ -65,8 +65,8 @@ async function initializeItemBalance(db, table, itemId, lockedItem = null) {
   if (Number(item.is_folder) || item.item_type === 'tracked') return item;
   const [[count]] = await db.query('SELECT COUNT(*) AS total FROM inventory_location_balances WHERE source_table=? AND inventory_item_id=?', [table, itemId]);
   if (!Number(count.total)) {
-    const locationId = item.location_id || await getMainLocationId(db);
-    if (!locationId) throw new Error('Main Building is not configured');
+    const locationId = item.location_id || await getDefaultLocationId(db);
+    if (!locationId) throw new Error('Central Store is not configured');
     await db.query('INSERT IGNORE INTO inventory_location_balances (source_table,inventory_item_id,location_id,quantity) VALUES (?,?,?,?)', [table, itemId, locationId, Number(item.quantity || 0)]);
   }
   return item;
@@ -74,9 +74,9 @@ async function initializeItemBalance(db, table, itemId, lockedItem = null) {
 
 async function recordCreatedBalance(db, table, itemId, locationId, quantity, userId) {
   if (!Object.hasOwn(INVENTORY_TABLES, table)) throw new Error('Unsupported inventory table');
-  let locId = locationId && locationId !== 'all' ? Number(locationId) : await getMainLocationId(db);
+  let locId = locationId && locationId !== 'all' ? Number(locationId) : await getDefaultLocationId(db);
   const [[activeLocation]]=await db.query('SELECT id FROM locations WHERE id=? AND is_active=1',[locId]);
-  if(!activeLocation)locId=await getMainLocationId(db);
+  if(!activeLocation)locId=await getDefaultLocationId(db);
   if (!locId) return;
   await db.query(`UPDATE \`${table}\` SET location_id=? WHERE id=?`, [locId,itemId]);
   const [[item]] = await db.query(`SELECT is_folder,item_type FROM \`${table}\` WHERE id=?`, [itemId]);
@@ -126,7 +126,7 @@ async function applyStockDelta(db, { table, itemId, locationId, delta, userId })
     if (Number(item.is_folder) || item.item_type === 'tracked') { if (ownsConnection) await conn.rollback(); return { error: 'This item does not keep a stock balance.' }; }
     await initializeItemBalance(conn, table, itemId, item);
     if (locationId === 'all') { if (ownsConnection) await conn.rollback(); return { error: 'Choose one location before changing stock.' }; }
-    const locId = locationId ? Number(locationId) : (item.location_id || await getMainLocationId(conn));
+    const locId = locationId ? Number(locationId) : (item.location_id || await getDefaultLocationId(conn));
     if (!locId) { if (ownsConnection) await conn.rollback(); return { error: 'Select a building or Central Store before changing stock.' }; }
     const [[activeLocation]]=await conn.query('SELECT id FROM locations WHERE id=? AND is_active=1',[locId]);
     if(!activeLocation){if(ownsConnection)await conn.rollback();return {error:'Choose an active location before changing stock.'};}
@@ -146,4 +146,4 @@ async function applyStockDelta(db, { table, itemId, locationId, delta, userId })
   finally { if (ownsConnection) conn.release(); }
 }
 
-module.exports = { INVENTORY_TABLES, getMainLocationId, requestedLocationId, inventoryRows, initializeItemBalance, recordCreatedBalance, setLocationBalance, applyStockDelta, writeAudit, softDeleteInventoryItem, getInventorySnapshot, auditInventoryEdit };
+module.exports = { INVENTORY_TABLES, getDefaultLocationId, requestedLocationId, inventoryRows, initializeItemBalance, recordCreatedBalance, setLocationBalance, applyStockDelta, writeAudit, softDeleteInventoryItem, getInventorySnapshot, auditInventoryEdit };
