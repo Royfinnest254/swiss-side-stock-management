@@ -78,14 +78,14 @@ export default function TopBar({ onMenuClick, preview = false, previewTitle = nu
     if (!name || savingLocation) return;
     setSavingLocation(true);
     try {
-      if (editingLocation) await api.put(`/locations/${editingLocation.id}`, { name, type: 'building' });
+      if (editingLocation) await api.put(`/locations/${editingLocation.id}`, { name, type: editingLocation.type });
       else await api.post('/locations', { name, type: 'building' });
       const data = await api.get('/locations');
       setLocations(data?.locations || []);
       setLocationName('');
       setEditingLocation(null);
-      toast.success(editingLocation ? 'Building name updated' : 'Building saved');
-      if (editingLocation && String(editingLocation.id) === localStorage.getItem('swiss_side_location_id')) window.location.reload();
+      toast.success(editingLocation ? 'Location name updated' : 'Building saved');
+      window.location.reload();
     } catch (error) {
       toast.error(error?.error || 'Could not save this building');
     } finally { setSavingLocation(false); }
@@ -95,7 +95,7 @@ export default function TopBar({ onMenuClick, preview = false, previewTitle = nu
     if (!deleteLocation || savingLocation) return;
     setSavingLocation(true);
     try {
-      await api.delete(`/locations/${deleteLocation.id}`);
+      const result=await api.delete(`/locations/${deleteLocation.id}`);
       const data = await api.get('/locations');
       const rows = data?.locations || [];
       setLocations(rows);
@@ -106,7 +106,7 @@ export default function TopBar({ onMenuClick, preview = false, previewTitle = nu
         setLocationId(next);
       }
       setDeleteLocation(null);
-      toast.success('Building removed');
+      toast.success(result?.stock_preserved_as_unassigned?'Placeholder removed; stock was preserved for assignment':'Building removed');
       window.location.reload();
     } catch (error) {
       toast.error(error?.error || 'Could not remove this building');
@@ -205,18 +205,18 @@ export default function TopBar({ onMenuClick, preview = false, previewTitle = nu
       </div>
       <Modal isOpen={manageOpen} onClose={()=>{if(!savingLocation){setManageOpen(false);setEditingLocation(null);setLocationName('');}}} title="Manage buildings">
         <div className="space-y-5">
-          <p className="text-sm text-slate-600">Add the buildings used by your team, name them, then use Transfer or Move on an item to assign it there. Central Store is the fixed receiving location.</p>
+          <p className="text-sm text-slate-600">Add and name the buildings your team actually uses, then transfer stock or move assets into them. The central receiving location is separate, and its name can also be edited.</p>
           <div className="space-y-2">
-            {locations.map(row=><div key={row.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 px-4 py-3"><div className="min-w-0"><p className="truncate text-sm font-bold text-slate-800">{row.name}</p><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{row.type==='central'?'Receiving location':'Building'}</p></div>{row.type!=='central'&&<div className="flex shrink-0 gap-1"><button type="button" onClick={()=>startLocationEdit(row)} title={`Rename ${row.name}`} className="rounded-lg p-2 text-slate-500 hover:bg-amber-50 hover:text-amber-700"><Pencil size={15}/></button><button type="button" onClick={()=>setDeleteLocation(row)} title={`Remove ${row.name}`} className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"><Trash2 size={15}/></button></div>}</div>)}
+            {locations.map(row=><div key={row.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 px-4 py-3"><div className="min-w-0"><p className="truncate text-sm font-bold text-slate-800">{row.name}</p><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{row.type==='central'?'Receiving location':'Building'}</p></div><div className="flex shrink-0 gap-1"><button type="button" onClick={()=>startLocationEdit(row)} title={`Edit ${row.name}`} className="rounded-lg p-2 text-slate-500 hover:bg-amber-50 hover:text-amber-700"><Pencil size={15}/></button>{row.type!=='central'&&<button type="button" onClick={()=>setDeleteLocation(row)} title={`Remove ${row.name}`} className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"><Trash2 size={15}/></button>}</div></div>)}
           </div>
           <form onSubmit={saveLocation} className="rounded-2xl border border-[#E7D9D1] bg-[#FFFCFA] p-4">
-            <label className="block text-xs font-bold text-slate-600">{editingLocation?'Rename building':'New building name'}<input autoComplete="off" className="input-field mt-1" maxLength={120} required placeholder="Type the building name" value={locationName} onChange={event=>setLocationName(event.target.value)}/></label>
+            <label className="block text-xs font-bold text-slate-600">{editingLocation?(editingLocation.type==='central'?'Rename receiving location':'Rename building'):'New building name'}<input autoComplete="off" className="input-field mt-1" maxLength={120} required placeholder={editingLocation?.type==='central'?'Type the receiving location name':'Type the building name'} value={locationName} onChange={event=>setLocationName(event.target.value)}/></label>
             <div className="mt-3 flex justify-end gap-2">{editingLocation&&<button type="button" className="btn-secondary" disabled={savingLocation} onClick={()=>{setEditingLocation(null);setLocationName('');}}>Cancel rename</button>}<button type="submit" className="btn-primary" disabled={savingLocation||!locationName.trim()}><Plus size={15} className="mr-1 inline"/>{savingLocation?'Saving…':editingLocation?'Save building name':'Save building'}</button></div>
           </form>
         </div>
       </Modal>
       <DeleteConfirmModal isOpen={Boolean(deleteLocation)} onClose={()=>{if(!savingLocation)setDeleteLocation(null);}} onConfirm={removeLocation} loading={savingLocation} title={deleteLocation?`Remove “${deleteLocation.name}”?`:'Remove building'}>
-        <p className="mb-4 text-sm text-slate-600">A building with stock or assigned assets cannot be removed. Move those items first.</p>
+        <p className="mb-4 text-sm text-slate-600">{['Main Building','Building 2'].includes(deleteLocation?.name)?'This was an automatically added placeholder. Its stock totals will be preserved as unassigned so you can assign them after creating the correct building.':'A building with assigned stock or assets cannot be removed. Move those items first.'}</p>
       </DeleteConfirmModal>
     </header>
   );

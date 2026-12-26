@@ -1,5 +1,6 @@
 -- Multi-building inventory schema.
--- Central Store is predefined. Staff add and name actual buildings in the app.
+-- Central Store is separate from buildings; existing stock without a confirmed location stays unassigned.
+-- Staff add and name actual buildings in the app.
 -- Run only after selecting the Swiss Side database in phpMyAdmin.
 
 CREATE TABLE IF NOT EXISTS locations (
@@ -11,8 +12,10 @@ CREATE TABLE IF NOT EXISTS locations (
   UNIQUE KEY uq_locations_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT IGNORE INTO locations (name,type)
-VALUES ('Central Store','central');
+INSERT INTO locations (name,type)
+SELECT 'Central Store','central'
+FROM (SELECT COUNT(*) AS central_count FROM locations WHERE type='central') AS existing_central
+WHERE existing_central.central_count=0;
 
 CREATE TABLE IF NOT EXISTS inventory_location_balances (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -33,7 +36,7 @@ CREATE TABLE IF NOT EXISTS stock_transfers (
   department VARCHAR(64) NOT NULL,
   source_table VARCHAR(64) NOT NULL,
   item_id BIGINT UNSIGNED NOT NULL,
-  from_location_id BIGINT UNSIGNED NOT NULL,
+  from_location_id BIGINT UNSIGNED NULL,
   to_location_id BIGINT UNSIGNED NOT NULL,
   quantity DECIMAL(14,3) NOT NULL,
   unit VARCHAR(50) NOT NULL,
@@ -71,32 +74,23 @@ ALTER TABLE shop_items ADD COLUMN IF NOT EXISTS deleted_by INT NULL;
 ALTER TABLE inventory_receipts ADD COLUMN IF NOT EXISTS location_id BIGINT UNSIGNED NULL;
 ALTER TABLE needs ADD COLUMN IF NOT EXISTS location_id BIGINT UNSIGNED NULL;
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS location_id BIGINT UNSIGNED NULL;
+ALTER TABLE stock_count_sessions ADD COLUMN IF NOT EXISTS location_id BIGINT UNSIGNED NULL;
 ALTER TABLE needs ADD COLUMN IF NOT EXISTS deleted_by INT NULL;
+ALTER TABLE stock_transfers MODIFY COLUMN from_location_id BIGINT UNSIGNED NULL;
 
-UPDATE inventory_receipts SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL;
-UPDATE needs SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL;
-UPDATE transactions SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL;
 
-UPDATE kitchen_items SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL;
-UPDATE supplies_items SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL;
-UPDATE general_supplies SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL;
-UPDATE laundry_items SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL;
-UPDATE spa_items SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL;
-UPDATE gym_inventory SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL;
-UPDATE accommodation_house_items SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL;
-UPDATE shop_items SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL;
 
 INSERT IGNORE INTO inventory_location_balances (source_table,inventory_item_id,location_id,quantity)
-SELECT 'kitchen_items',id,location_id,COALESCE(quantity,0) FROM kitchen_items WHERE COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')<>'tracked';
+SELECT 'kitchen_items',id,location_id,COALESCE(quantity,0) FROM kitchen_items WHERE location_id IS NOT NULL AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')<>'tracked';
 INSERT IGNORE INTO inventory_location_balances (source_table,inventory_item_id,location_id,quantity)
-SELECT 'supplies_items',id,location_id,COALESCE(quantity,0) FROM supplies_items WHERE COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')<>'tracked';
+SELECT 'supplies_items',id,location_id,COALESCE(quantity,0) FROM supplies_items WHERE location_id IS NOT NULL AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')<>'tracked';
 INSERT IGNORE INTO inventory_location_balances (source_table,inventory_item_id,location_id,quantity)
-SELECT 'general_supplies',id,location_id,COALESCE(quantity,0) FROM general_supplies WHERE COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')<>'tracked';
+SELECT 'general_supplies',id,location_id,COALESCE(quantity,0) FROM general_supplies WHERE location_id IS NOT NULL AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')<>'tracked';
 INSERT IGNORE INTO inventory_location_balances (source_table,inventory_item_id,location_id,quantity)
-SELECT 'laundry_items',id,location_id,COALESCE(quantity,0) FROM laundry_items WHERE COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')<>'tracked';
+SELECT 'laundry_items',id,location_id,COALESCE(quantity,0) FROM laundry_items WHERE location_id IS NOT NULL AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')<>'tracked';
 INSERT IGNORE INTO inventory_location_balances (source_table,inventory_item_id,location_id,quantity)
-SELECT 'spa_items',id,location_id,COALESCE(quantity,0) FROM spa_items WHERE COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')<>'tracked';
+SELECT 'spa_items',id,location_id,COALESCE(quantity,0) FROM spa_items WHERE location_id IS NOT NULL AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')<>'tracked';
 INSERT IGNORE INTO inventory_location_balances (source_table,inventory_item_id,location_id,quantity)
-SELECT 'gym_inventory',id,location_id,COALESCE(quantity,0) FROM gym_inventory WHERE COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')<>'tracked';
+SELECT 'gym_inventory',id,location_id,COALESCE(quantity,0) FROM gym_inventory WHERE location_id IS NOT NULL AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')<>'tracked';
 INSERT IGNORE INTO inventory_location_balances (source_table,inventory_item_id,location_id,quantity)
-SELECT 'shop_items',id,location_id,COALESCE(quantity,0) FROM shop_items WHERE COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')<>'tracked';
+SELECT 'shop_items',id,location_id,COALESCE(quantity,0) FROM shop_items WHERE location_id IS NOT NULL AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')<>'tracked';

@@ -13,7 +13,7 @@ const tables = {
 const positive = x => x !== '' && x != null && Number.isFinite(Number(x)) && Number(x)>0 && Number(x)<1e9;
 const dateOK = x => typeof x==='string' && /^\d{4}-\d{2}-\d{2}$/.test(x) &&
   !Number.isNaN(Date.parse(x)) && new Date(x).toISOString().slice(0,10)===x;
-async function getCentralLocationId(db){const [[row]]=await db.query("SELECT id FROM locations WHERE name='Central Store' AND is_active=1 LIMIT 1");return row?.id||null;}
+async function getCentralLocationId(db){const [[row]]=await db.query("SELECT id FROM locations WHERE type='central' AND is_active=1 LIMIT 1");return row?.id||null;}
 router.post('/purchases', requireAdmin, async (req,res) => {
   const {supplier,reference='',date,lines,confirmSpikes=false,printedTotal=null} = req.body || {};
   let receivingLocationId=Number(req.body?.location_id||req.get('x-location-id'));

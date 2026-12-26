@@ -34,7 +34,7 @@ async function auditInventoryEdit(db,req,table,itemId,before,after){
 }
 
 async function getDefaultLocationId(db) {
-  const [[row]] = await db.query("SELECT id FROM locations WHERE name='Central Store' AND type='central' AND is_active=1 LIMIT 1");
+  const [[row]] = await db.query("SELECT id FROM locations WHERE type='central' AND is_active=1 LIMIT 1");
   return row?.id || null;
 }
 
@@ -48,13 +48,14 @@ async function inventoryRows(db, table, req, orderBy = 'name') {
   const locationId = requestedLocationId(req);
   const order = ['name', 'category, name'].includes(orderBy) ? orderBy : 'name';
   const qty = locationId === 'all'
-    ? 'COALESCE((SELECT SUM(b.quantity) FROM inventory_location_balances b WHERE b.source_table=? AND b.inventory_item_id=i.id),i.quantity,0)'
+    ? 'GREATEST(COALESCE((SELECT SUM(b.quantity) FROM inventory_location_balances b WHERE b.source_table=? AND b.inventory_item_id=i.id),0),COALESCE(i.quantity,0))'
     : 'COALESCE((SELECT b.quantity FROM inventory_location_balances b WHERE b.source_table=? AND b.inventory_item_id=i.id AND b.location_id=?),0)';
+  const unassigned="GREATEST(0,COALESCE(i.quantity,0)-COALESCE((SELECT SUM(b.quantity) FROM inventory_location_balances b WHERE b.source_table=? AND b.inventory_item_id=i.id),0))";
   const breakdown=locationId==='all'
     ? "COALESCE((SELECT GROUP_CONCAT(CONCAT(l.name,': ',b.quantity,' ',i.unit) ORDER BY l.name SEPARATOR ' • ') FROM inventory_location_balances b JOIN locations l ON l.id=b.location_id WHERE b.source_table=? AND b.inventory_item_id=i.id AND b.quantity<>0),'')"
     : "''";
-  const params = locationId === 'all' ? [table,table] : [table, locationId];
-  const [rows] = await db.query(`SELECT i.*, ${qty} AS quantity, ${breakdown} AS location_breakdown FROM \`${table}\` i WHERE i.is_active=1 ORDER BY i.${order}`, params);
+  const params = locationId === 'all' ? [table,table,table] : [table, locationId,table];
+  const [rows] = await db.query(`SELECT i.*, ${qty} AS quantity, ${breakdown} AS location_breakdown, ${unassigned} AS unassigned_quantity FROM \`${table}\` i WHERE i.is_active=1 ORDER BY i.${order}`, params);
   return rows;
 }
 
@@ -65,8 +66,10 @@ async function initializeItemBalance(db, table, itemId, lockedItem = null) {
   if (Number(item.is_folder) || item.item_type === 'tracked') return item;
   const [[count]] = await db.query('SELECT COUNT(*) AS total FROM inventory_location_balances WHERE source_table=? AND inventory_item_id=?', [table, itemId]);
   if (!Number(count.total)) {
-    const locationId = item.location_id || await getDefaultLocationId(db);
-    if (!locationId) throw new Error('Central Store is not configured');
+    // Do not guess the physical location of legacy stock. It stays in the
+    // catalogue total until a staff member assigns it to a named building.
+    const locationId = item.location_id;
+    if (!locationId) return item;
     await db.query('INSERT IGNORE INTO inventory_location_balances (source_table,inventory_item_id,location_id,quantity) VALUES (?,?,?,?)', [table, itemId, locationId, Number(item.quantity || 0)]);
   }
   return item;
@@ -104,6 +107,15 @@ async function setLocationBalance(db, { table, itemId, locationId, quantity, use
     const [[activeLocation]]=await conn.query('SELECT id FROM locations WHERE id=? AND is_active=1',[locId]);
     if(!activeLocation){if(ownsConnection)await conn.rollback();return {error:'Choose an active location before editing stock.'};}
     const [[balance]]=await conn.query('SELECT quantity FROM inventory_location_balances WHERE source_table=? AND inventory_item_id=? AND location_id=? FOR UPDATE',[table,itemId,locId]);
+    if(!balance&&!item.location_id){
+      const [[assigned]]=await conn.query('SELECT COALESCE(SUM(quantity),0) AS total FROM inventory_location_balances WHERE source_table=? AND inventory_item_id=?',[table,itemId]);
+      const unassigned=Math.max(0,Number(item.quantity||0)-Number(assigned.total||0));
+      if(unassigned>0.00001){
+        if(Number(quantity||0)===0){if(ownsConnection)await conn.commit();return {quantity:0,unassigned_quantity:unassigned};}
+        if(ownsConnection)await conn.rollback();
+        return {error:'Assign the existing stock to a building before changing its quantity.'};
+      }
+    }
     const previous=Number(balance?.quantity||0), next=Number(quantity||0), delta=next-previous;
     if(!Number.isFinite(next)||next<0||next>=1e9){if(ownsConnection)await conn.rollback();return {error:'Enter a valid non-negative stock quantity.'};}
     await conn.query('INSERT INTO inventory_location_balances (source_table,inventory_item_id,location_id,quantity,updated_by) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE quantity=VALUES(quantity),updated_by=VALUES(updated_by)',[table,itemId,locId,next,userId||null]);

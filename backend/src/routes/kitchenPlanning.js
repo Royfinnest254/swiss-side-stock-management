@@ -5,7 +5,7 @@ const PDFDocument = require('pdfkit');
 const path = require('path');
 const { requireAuth, requireStaff } = require('../middleware/auth');
 const { effectiveRecipe } = require('../utils/planningRules');
-const { inventoryRows, writeAudit } = require('../utils/locations');
+const { inventoryRows, writeAudit, setLocationBalance } = require('../utils/locations');
 router.use(requireAuth, requireStaff);
 
 const sources = {
@@ -255,7 +255,7 @@ async function calculate(conn,inputs) {
     throw Object.assign(Error('The selected menu belongs to a different week.'),{status:400});
   if (Number(workspace.version)!==Number(inputs.workspace_version)) throw Object.assign(Error('The menu library changed. Reload it before calculating.'),{status:409});
   const locationId=Number(inputs.location_id)||null;
-  const quantityExpr=locationId?'COALESCE((SELECT b.quantity FROM inventory_location_balances b WHERE b.source_table=\'kitchen_items\' AND b.inventory_item_id=i.id AND b.location_id=?),0)':'COALESCE((SELECT SUM(b.quantity) FROM inventory_location_balances b WHERE b.source_table=\'kitchen_items\' AND b.inventory_item_id=i.id),i.quantity,0)';
+  const quantityExpr=locationId?'COALESCE((SELECT b.quantity FROM inventory_location_balances b WHERE b.source_table=\'kitchen_items\' AND b.inventory_item_id=i.id AND b.location_id=?),0)':'GREATEST(COALESCE((SELECT SUM(b.quantity) FROM inventory_location_balances b WHERE b.source_table=\'kitchen_items\' AND b.inventory_item_id=i.id),0),COALESCE(i.quantity,0))';
   const [items]=await conn.query(`SELECT i.id,i.name,i.unit,i.base_unit,${quantityExpr} AS quantity,i.unit_price FROM kitchen_items i WHERE i.is_active=1 AND COALESCE(i.is_folder,0)=0 AND COALESCE(i.item_type,'stocked')='stocked'`,locationId?[locationId]:[]);
   const catalog=new Map(items.map(i=>[Number(i.id),i]));
   const demand=new Map(), missing=new Set();
@@ -533,28 +533,39 @@ router.post('/plans', async (req,res)=>{
   }catch(err){await conn.rollback();if(err.status)return res.status(err.status).json({error:err.message});return fail(res,err);}finally{conn.release();}
 });
 router.get('/counts',async (_req,res)=>{
-  try {const [rows]=await pool.query('SELECT * FROM stock_count_sessions ORDER BY id DESC LIMIT 100');
+  try {const [rows]=await pool.query('SELECT s.*,l.name AS location_name FROM stock_count_sessions s LEFT JOIN locations l ON l.id=s.location_id ORDER BY s.id DESC LIMIT 100');
     res.json({sessions:rows.map(r=>({...r,lines:parse(r.lines)}))});}catch(err){return fail(res,err);}
 });
 router.post('/counts',async(req,res)=>{
-  const {date,label,lines}=req.body;
+  const {date,label,lines}=req.body,locationId=Number(req.body?.location_id);
   if(!validDate(date)||typeof label!=='string'||!label.trim()||label.length>180||!Array.isArray(lines)||!lines.length||lines.length>500)
     return res.status(400).json({error:'Enter a count date, reference and counts.'});
+  if(!Number.isSafeInteger(locationId)||locationId<1)return res.status(400).json({error:'Select one building or Central Store before posting a count.'});
   const seen=new Set();
   if(lines.some(l=>{const k=l.source_table+':'+l.id;if(!Object.hasOwn(sources,l.source_table)||!Number.isSafeInteger(Number(l.id))||Number(l.id)<1||!finite(l.actual)||!finite(l.previous)||seen.has(k))return true;seen.add(k);return false;}))
     return res.status(400).json({error:'Invalid or duplicate count lines.'});
   const conn=await pool.getConnection();
   try {
+    const [[location]]=await conn.query('SELECT id FROM locations WHERE id=? AND is_active=1',[locationId]);
+    if(!location)return res.status(400).json({error:'Select an active location before posting a count.'});
     await conn.beginTransaction();const audit=[];
     for(const l of [...lines].sort((a,b)=>(a.source_table+':'+a.id).localeCompare(b.source_table+':'+b.id))) {
       const [[item]]=await conn.query(`SELECT id,name,unit,quantity FROM \`${l.source_table}\` WHERE id=? AND is_active=1 AND COALESCE(is_folder,0)=0 AND COALESCE(item_type,'stocked')='stocked' FOR UPDATE`,[l.id]);
-      if(!item || Math.abs(Number(item.quantity)-Number(l.previous))>0.00001) {
+      if(!item) {
         await conn.rollback();return res.status(409).json({error:'Stock changed since the count screen opened. Reload and review before posting.'});
       }
-      await conn.query(`UPDATE \`${l.source_table}\` SET quantity=? WHERE id=?`,[l.actual,l.id]);
-      audit.push({...item,source_table:l.source_table,previous:Number(item.quantity),actual:Number(l.actual)});
+      const [[balances]]=await conn.query('SELECT COALESCE(SUM(quantity),0) AS assigned FROM inventory_location_balances WHERE source_table=? AND inventory_item_id=?',[l.source_table,l.id]);
+      const [[local]]=await conn.query('SELECT quantity FROM inventory_location_balances WHERE source_table=? AND inventory_item_id=? AND location_id=? FOR UPDATE',[l.source_table,l.id,locationId]);
+      if(Number(item.quantity)-Number(balances.assigned||0)>0.00001){await conn.rollback();return res.status(409).json({error:`Assign the existing stock for “${item.name}” to a building before counting it.`});}
+      const previous=Number(local?.quantity||0);
+      if(Math.abs(previous-Number(l.previous))>0.00001) {
+        await conn.rollback();return res.status(409).json({error:'Stock changed since the count screen opened. Reload and review before posting.'});
+      }
+      const change=await setLocationBalance(conn,{table:l.source_table,itemId:l.id,locationId,quantity:Number(l.actual),userId:req.user.id});
+      if(change.error){await conn.rollback();return res.status(400).json({error:change.error});}
+      audit.push({...item,source_table:l.source_table,previous,actual:Number(l.actual),location_id:locationId});
     }
-    const [saved]=await conn.query('INSERT INTO stock_count_sessions (counted_on,reference_label,`lines`,created_by) VALUES (?,?,?,?)',[date,label.trim(),JSON.stringify(audit),req.user.id]);
+    const [saved]=await conn.query('INSERT INTO stock_count_sessions (counted_on,reference_label,`lines`,location_id,created_by) VALUES (?,?,?,?,?)',[date,label.trim(),JSON.stringify(audit),locationId,req.user.id]);
     await conn.commit();res.json({id:saved.insertId});
   }catch(err){await conn.rollback();return fail(res,err);}finally{conn.release();}
 });

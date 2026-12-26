@@ -225,11 +225,13 @@ export default function KitchenPlanning({preview=false, countsOnly=false}) {
   const countKey=i=>i.source_table+':'+i.id;
   async function postCounts() {
     if(dirty)return setMessage('Save your menu and recipe changes before saving counts.');
+    const locationId=localStorage.getItem('swiss_side_location_id');
+    if(!locationId||locationId==='all')return setMessage('Choose one building or Central Store from the top bar before saving a physical count.');
     const lines=visible.filter(i=>counts[countKey(i)]!==undefined&&counts[countKey(i)]!=='').map(i=>({source_table:i.source_table,id:i.id,actual:Number(counts[countKey(i)]),previous:Number(i.quantity)}));
     if(!lines.length)return setMessage('Enter at least one actual count.');
     if(!window.confirm('Post '+lines.length+' physical counts to live stock?'))return;
     setBusy(true);
-    try{await api.post('/kitchen-planning/counts',{date:countDate,label:countLabel,lines});setCounts({});await reload();setMessage('Stock count saved.');}
+    try{await api.post('/kitchen-planning/counts',{date:countDate,label:countLabel,location_id:Number(locationId),lines});setCounts({});await reload();setMessage('Stock count saved.');}
     catch(e){error(e);}finally{setBusy(false);}
   }
   async function deletePlan(p){
