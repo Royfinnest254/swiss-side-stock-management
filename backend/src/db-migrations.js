@@ -72,7 +72,8 @@ async function runAutoMigrations() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     // Central Store is the only predefined place. Staff create actual buildings
     // from the UI because the property may have any number and naming scheme.
-    await pool.query("INSERT IGNORE INTO locations (name,type) VALUES ('Central Store','central')");
+    const [[centralLocation]]=await pool.query("SELECT id FROM locations WHERE type='central' LIMIT 1");
+    if(!centralLocation)await pool.query("INSERT INTO locations (name,type) VALUES ('Central Store','central')");
     await pool.query(`CREATE TABLE IF NOT EXISTS inventory_location_balances (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       source_table VARCHAR(64) NOT NULL,
@@ -103,6 +104,8 @@ async function runAutoMigrations() {
       CONSTRAINT fk_stock_transfer_from FOREIGN KEY (from_location_id) REFERENCES locations(id),
       CONSTRAINT fk_stock_transfer_to FOREIGN KEY (to_location_id) REFERENCES locations(id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    const [transferFromColumn]=await pool.query("SHOW COLUMNS FROM stock_transfers LIKE 'from_location_id'");
+    if(transferFromColumn[0]?.Null!=='YES')await pool.query('ALTER TABLE stock_transfers MODIFY COLUMN from_location_id BIGINT UNSIGNED NULL');
     const locationTables = ['kitchen_items','supplies_items','general_supplies','laundry_items','spa_items','gym_inventory','accommodation_house_items','shop_items','gym_items','room_items'];
     const balanceTables = ['kitchen_items','supplies_items','general_supplies','laundry_items','spa_items','gym_inventory','shop_items'];
     for (const table of locationTables) {
@@ -111,7 +114,8 @@ async function runAutoMigrations() {
       await addColumnIfMissing(table, 'deleted_at', 'DATETIME NULL');
       await addColumnIfMissing(table, 'deleted_by', 'INT NULL');
       try {
-        await pool.query("UPDATE `"+table+"` SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL");
+        // Leave legacy stock without a physical location unassigned. Staff will
+        // create the correct buildings and assign it from the inventory screen.
         if (!balanceTables.includes(table)) continue;
         await pool.query(`INSERT IGNORE INTO inventory_location_balances (source_table,inventory_item_id,location_id,quantity)
           SELECT ?,i.id,i.location_id,COALESCE(i.quantity,0) FROM \`${table}\` i
@@ -120,17 +124,15 @@ async function runAutoMigrations() {
     }
     if (await tableExists('inventory_receipts')) {
       await addColumnIfMissing('inventory_receipts', 'location_id', 'BIGINT UNSIGNED NULL');
-      await pool.query("UPDATE inventory_receipts SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL");
     }
     if (await tableExists('needs')) {
       await addColumnIfMissing('needs', 'location_id', 'BIGINT UNSIGNED NULL');
-      await pool.query("UPDATE needs SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL");
       await addColumnIfMissing('needs', 'deleted_by', 'INT NULL');
     }
     if (await tableExists('transactions')) {
       await addColumnIfMissing('transactions', 'location_id', 'BIGINT UNSIGNED NULL');
-      await pool.query("UPDATE transactions SET location_id=(SELECT id FROM locations WHERE name='Central Store' LIMIT 1) WHERE location_id IS NULL");
     }
+    if (await tableExists('stock_count_sessions')) await addColumnIfMissing('stock_count_sessions', 'location_id', 'BIGINT UNSIGNED NULL');
 
     // 1. Align Users table
     if (await tableExists('users')) {
