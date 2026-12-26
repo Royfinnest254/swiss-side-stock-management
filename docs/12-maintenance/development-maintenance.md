@@ -33,7 +33,7 @@ For example, adding a new inventory department requires checking not only its ne
 - Startup runs `runAutoMigrations()` against the configured database after a short delay.
 - Review every `ALTER`, `CREATE`, `UPDATE`, `TRUNCATE`, and foreign-key operation before running a script.
 - Do not treat `npm run migrate` as schema migration: it runs a CSV transaction import script.
-- Do not use the existing backup script until its hard-coded fallback credential has been removed and rotated.
+- The backup script no longer contains a credential fallback. Before using it, rotate the historically exposed database credential and update both the app's `DB_PASSWORD` and the cPanel `$HOME/.my.cnf` file.
 - Never include production row data or secrets in a bug report or documentation file.
 
 ## Documentation maintenance

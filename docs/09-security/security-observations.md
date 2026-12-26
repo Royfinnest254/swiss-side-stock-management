@@ -2,13 +2,13 @@
 
 This is an implementation inventory, not a full penetration test or certification. Findings below are grounded in checked-in source. Severity and production exposure need confirmation by the system owner.
 
-## Immediate credential exposure
+## Historical credential exposure
 
-`backend/scripts/backup.sh` contains hard-coded fallback database credentials. Their values are intentionally omitted from this document. Anyone with repository access can read the checked-in file and its history.
+An earlier revision of `backend/scripts/backup.sh` contained hard-coded fallback database credentials. The current script no longer contains those defaults and reads credentials from the private cPanel `$HOME/.my.cnf` file. Older Git commits may still contain the exposed value.
 
-**Action:** Treat the database credential as exposed, rotate it with the database host, confirm applications and backups use the replacement, and remove script defaults in a separately reviewed code change. Do not attempt to make the old credential safe by rewriting Git history before coordinating; rotation is the immediate control. Check access/logs for unexpected use.
+**Action:** Rotate the affected database password, update the app's `DB_PASSWORD` and the private cPanel credentials file, then check access/logs for unexpected use. Removing the value from the current file does not erase it from Git history. Coordinate any history rewrite separately; rotation is the immediate control.
 
-This review did not verify whether the credential is currently valid or whether the script has been used in production.
+This repository change does not verify whether the old credential is still valid or whether the old script was used in production.
 
 ## Other areas needing focused review
 

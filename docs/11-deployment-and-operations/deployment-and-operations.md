@@ -50,9 +50,28 @@ The root and backend `.env.example` files do not have identical defaults/names; 
 
 ## Database backup and restore
 
-`backend/scripts/backup.sh` uses `mysqldump`, compresses the output, and deletes matching backups older than 30 days. It includes hard-coded fallback DB credentials in the checked-in source; treat the credential as exposed and rotate it before further use. Do not run the script until the credential defaults are removed in a separately reviewed code change.
+`backend/scripts/backup.sh` reads credentials from `$HOME/.my.cnf`, creates a compressed, timestamped file under `$HOME/backups/swiss-side`, checks the gzip archive, and keeps its files private to the cPanel account. It does not delete older backups.
 
-The script does not document or implement a restore procedure, encryption, off-site storage, backup verification, or a tested recovery exercise. Those are operational gaps, not promises supplied by the backup command. The repo has no verified production restore process.
+Set up the credentials file privately on cPanel (never commit it):
+
+```ini
+[client]
+user=swisiuoy_swiss_user
+password=REPLACE_WITH_THE_CURRENT_DATABASE_PASSWORD
+host=localhost
+```
+
+Save it as `$HOME/.my.cnf`. The script sets its permissions to `600` when it runs. The database password previously present in the old checked-in backup helper must be treated as exposed and rotated; updating this file alone does not rotate that password. Update the app's `DB_PASSWORD` setting as part of the same change and restart the Node.js app.
+
+After this script is deployed, use the actual cPanel path to the deployed `scripts/backup.sh` in Cron Jobs. For example:
+
+```bash
+/bin/bash /home/swisiuoy/swiss_side/swiss_fixed/scripts/backup.sh
+```
+
+The example assumes the backend files are deployed under `/home/swisiuoy/swiss_side/swiss_fixed`; confirm the path in File Manager first. The cron command contains no database password and no date expression. Backups are written outside `public_html`, to `$HOME/backups/swiss-side`. To run a one-off verification in cPanel Terminal, run the same command and check the new `.sql.gz` file with `gzip -t /home/swisiuoy/backups/swiss-side/FILE_NAME.sql.gz`.
+
+This script does not provide encryption, off-site storage, or a tested database restore procedure. Keep an independent copy of important backups and test restoration against a separate database before relying on them for recovery. Choose and review a retention policy with the company; the script intentionally does not delete old backups automatically.
 
 ## Safe production change procedure
 

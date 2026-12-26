@@ -15,7 +15,7 @@ Swiss Side is a web app for staff to track stock and operational needs across de
 | MySQL and SQL | `backend/src/` | Stores users, inventory, and stock history. |
 | YAML | `.github/workflows/deploy.yml` | Tells GitHub Actions how to build and deploy the app. |
 | JSON | `package.json` files | Lists JavaScript packages and the commands used to build or start each part. |
-| Bash | `backend/scripts/backup.sh` | A small server maintenance helper. |
+| Bash | `backend/scripts/backup.sh` | Creates compressed database backups using private cPanel credentials. |
 
 The browser interface is built with Vite. See [the library guide](docs/guide.md#libraries-in-plain-language) for the important packages and what they do.
 
