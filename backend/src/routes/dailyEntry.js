@@ -3,7 +3,7 @@ const pool = require('../db');
 const { requireAuth, requireAdmin, requireStaff } = require('../middleware/auth');
 const { convertPurchaseToStock, unitCostPerBaseUnit, priceVariancePercent, resolvePurchaseConversion } = require('../utils/inventoryQuantity');
 const { departments, isDepartmentItemAllowed } = require('../utils/planningRules');
-const { applyStockDelta, getMainLocationId } = require('../utils/locations');
+const { applyStockDelta } = require('../utils/locations');
 router.use(requireAuth, requireStaff);
 const tables = {
   kitchen_items:'kitchen_transactions', spa_items:'spa_transactions', shop_items:'shop_transactions',
